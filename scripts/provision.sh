@@ -214,7 +214,19 @@ install -d -o root -g "${APP_RUN_GROUP}" -m 0750 "${PPSV_RELEASES_ROOT}"
 [[ ! -e "${PPSV_DATA_ROOT}/ppsv_projects.db" ]] || die "An older group-accessible database exists at ${PPSV_DATA_ROOT}/ppsv_projects.db; move it to the private database directory with services stopped before provisioning."
 install -d -o root -g "${APP_RUN_GROUP}" -m 0750 "${PPSV_DATA_ROOT}"
 install -d -o "${APP_RUN_USER}" -g "${APP_RUN_GROUP}" -m 0700 "${PPSV_RUNTIME_HOME}"
-install -o "${APP_RUN_USER}" -g "${APP_RUN_GROUP}" -m 0600 "${SCRIPT_DIR}/renv-runtime-environment" "${PPSV_RUNTIME_HOME}/.Renviron"
+runtime_renviron="${tls_work}/runtime.Renviron"
+cp -- "${SCRIPT_DIR}/renv-runtime-environment" "${runtime_renviron}"
+for runtime_value in "${PPSV_POOL_ROOT}" "${PPSV_POOL_EXPECTED_SOURCE}" "${PPSV_ALLOW_LOCAL_POOL}" "${PPSV_FALLBACK_ROOT}"; do
+  [[ "${runtime_value}" != *$'\n'* && "${runtime_value}" != *$'\r'* ]] || die "Runtime storage configuration contains a line break."
+done
+{
+  printf '\n# Storage routing must survive Shiny Server\047s login-style user switch.\n'
+  printf 'PPSV_POOL_ROOT=%s\n' "${PPSV_POOL_ROOT}"
+  printf 'PPSV_POOL_EXPECTED_SOURCE=%s\n' "${PPSV_POOL_EXPECTED_SOURCE}"
+  printf 'PPSV_ALLOW_LOCAL_POOL=%s\n' "${PPSV_ALLOW_LOCAL_POOL}"
+  printf 'PPSV_FALLBACK_ROOT=%s\n' "${PPSV_FALLBACK_ROOT}"
+} >>"${runtime_renviron}"
+install -o "${APP_RUN_USER}" -g "${APP_RUN_GROUP}" -m 0600 "${runtime_renviron}" "${PPSV_RUNTIME_HOME}/.Renviron"
 install -d -o "${APP_RUN_USER}" -g "${APP_RUN_GROUP}" -m 0700 "${PPSV_DATA_ROOT}/database"
 install -d -o "${APP_RUN_USER}" -g "${APP_RUN_GROUP}" -m 0700 "${RENV_PATHS_CACHE}"
 [[ ! -L "${PPSV_DATA_ROOT}/alerts" ]] || die "Refusing a symbolic link in alert state storage."

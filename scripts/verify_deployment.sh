@@ -101,11 +101,26 @@ if [[ -d "${PPSV_RUNTIME_HOME}" && ! -L "${PPSV_RUNTIME_HOME}" && "$(stat -c '%U
   grep -Fxq "RENV_PATHS_CACHE=${RENV_PATHS_CACHE}" "${PPSV_RUNTIME_HOME}/.Renviron" && \
     grep -Fxq "R_USER_CACHE_DIR=${RENV_PATHS_CACHE}/user-cache" "${PPSV_RUNTIME_HOME}/.Renviron" && \
     grep -Fxq 'TRUST_PROXY_AUTH_USER_QUERY=1' "${PPSV_RUNTIME_HOME}/.Renviron" && \
-    pass "runtime R cache and canonical LDAP identity settings are installed in its private home" || \
-    fail "runtime .Renviron is missing the PPSV R cache or canonical LDAP identity setting"
+    grep -Fxq "PPSV_POOL_ROOT=${PPSV_POOL_ROOT}" "${PPSV_RUNTIME_HOME}/.Renviron" && \
+    grep -Fxq "PPSV_POOL_EXPECTED_SOURCE=${PPSV_POOL_EXPECTED_SOURCE}" "${PPSV_RUNTIME_HOME}/.Renviron" && \
+    grep -Fxq "PPSV_ALLOW_LOCAL_POOL=${PPSV_ALLOW_LOCAL_POOL}" "${PPSV_RUNTIME_HOME}/.Renviron" && \
+    grep -Fxq "PPSV_FALLBACK_ROOT=${PPSV_FALLBACK_ROOT}" "${PPSV_RUNTIME_HOME}/.Renviron" && \
+    pass "runtime R cache, identity, and storage routing settings are installed in its private home" || \
+    fail "runtime .Renviron is missing a required PPSV cache, identity, or storage setting"
 else
   fail "runtime home or .Renviron has unsafe ownership, permissions, or file type"
 fi
+runtime_storage_config="$(
+  runuser -u "${APP_RUN_USER}" -- env -i \
+    HOME="${PPSV_RUNTIME_HOME}" PATH="${PPSV_R_BIN}:/usr/bin:/bin" \
+    "${PPSV_R_BIN}/Rscript" --no-site-file --no-init-file -e \
+    'cat(paste(Sys.getenv(c("PPSV_POOL_ROOT","PPSV_POOL_EXPECTED_SOURCE","PPSV_ALLOW_LOCAL_POOL","PPSV_FALLBACK_ROOT")), collapse="|"))' \
+    2>/dev/null || true
+)"
+expected_runtime_storage_config="${PPSV_POOL_ROOT}|${PPSV_POOL_EXPECTED_SOURCE}|${PPSV_ALLOW_LOCAL_POOL}|${PPSV_FALLBACK_ROOT}"
+[[ "${runtime_storage_config}" == "${expected_runtime_storage_config}" ]] && \
+  pass "login-style R worker receives the configured pool identity and storage paths" || \
+  fail "login-style R worker storage configuration differs from the protected environment"
 if [[ "${PPSV_TICKET_MODE:-disabled}" != disabled ]]; then
   pass "ticket delivery is enabled in ${PPSV_TICKET_MODE} mode"
 elif ((SKIP_PUBLIC == 1)); then

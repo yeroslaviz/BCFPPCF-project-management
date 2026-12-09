@@ -60,6 +60,9 @@ testthat::test_that("staff review and queue acceptance with a PDF while requeste
     testthat::expect_match(files_table, report_name, fixed = TRUE)
     testthat::expect_false(grepl("_acceptance", files_table, fixed = TRUE))
     testthat::expect_false(grepl("sha256", files_table, ignore.case = TRUE))
+    testthat::expect_false(grepl("size_bytes", files_table, ignore.case = TRUE))
+    testthat::expect_false(grepl("archived_at", files_table, ignore.case = TRUE))
+    testthat::expect_match(files_table, "Uploaded by", fixed = TRUE)
     testthat::expect_false(any(vapply(
       saved$files$sha256,
       function(checksum) grepl(checksum, files_table, fixed = TRUE),
@@ -89,6 +92,29 @@ testthat::test_that("primary action buttons keep a visible label before hover", 
   )
   testthat::expect_match(css, "color: #fff !important;", fixed = TRUE)
   testthat::expect_match(css, "-webkit-text-fill-color: #fff;", fixed = TRUE)
+})
+
+testthat::test_that("provisioning preserves pool routing for login-style Shiny workers", {
+  provision <- paste(
+    readLines(file.path(PPSV_TEST_REPO, "scripts", "provision.sh"), warn = FALSE),
+    collapse = "\n"
+  )
+  verifier <- paste(
+    readLines(file.path(PPSV_TEST_REPO, "scripts", "verify_deployment.sh"), warn = FALSE),
+    collapse = "\n"
+  )
+  for (name in c(
+    "PPSV_POOL_ROOT", "PPSV_POOL_EXPECTED_SOURCE",
+    "PPSV_ALLOW_LOCAL_POOL", "PPSV_FALLBACK_ROOT"
+  )) {
+    testthat::expect_match(provision, paste0("printf '", name, "=%s"), fixed = TRUE)
+    testthat::expect_match(verifier, paste0("grep -Fxq \"", name, "="), fixed = TRUE)
+  }
+  testthat::expect_match(
+    verifier,
+    'Sys.getenv(c("PPSV_POOL_ROOT","PPSV_POOL_EXPECTED_SOURCE","PPSV_ALLOW_LOCAL_POOL","PPSV_FALLBACK_ROOT"))',
+    fixed = TRUE
+  )
 })
 
 testthat::test_that("acceptance review keeps the reviewed recipient if LDAP changes", {

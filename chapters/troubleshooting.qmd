@@ -178,8 +178,17 @@ findmnt -T /fs/pool/pool-ppsvf-projects
 sudo getfacl /fs/pool/pool-ppsvf-projects
 probe="$(sudo -u ppsvf-shiny-user mktemp -d /fs/pool/pool-ppsvf-projects/.ppsvf-write-probe.XXXXXXXX)"
 sudo -u ppsvf-shiny-user rmdir "$probe"
+sudo grep -E '^PPSV_(POOL_ROOT|POOL_EXPECTED_SOURCE|ALLOW_LOCAL_POOL|FALLBACK_ROOT)=' \
+  /home/ppsvf-shiny-user/.Renviron
 sudo find /srv/ppsv-app-data/uploads_pending_pool -maxdepth 3 -type f -print
 ```
+
+A successful write probe proves NFS permissions but not that the Shiny R worker
+received the reviewed mount identity. If the pool settings are absent from the
+private `.Renviron`, rerun the current provisioning script with the protected
+environment file, then deploy/restart Shiny. The deployment verifier now fails
+if a clean login-style R process does not receive the same storage routing
+values.
 
 Do not recursively `chmod 777`, `chmod 666`, or `chown` the facility pool. The
 pool root is managed separately; the application only needs to create its own

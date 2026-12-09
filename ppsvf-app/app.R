@@ -1009,11 +1009,14 @@ server <- function(input, output, session) {
       ),
       "Unassigned"
     )
+    created <- values("created_at")
+    created[!nzchar(created)] <- "—"
     if (isTRUE(badges)) {
       project_id <- htmltools::htmlEscape(project_id)
       customer <- htmltools::htmlEscape(customer)
       service <- htmltools::htmlEscape(service)
       technician <- htmltools::htmlEscape(technician)
+      created <- htmltools::htmlEscape(created)
       status <- vapply(status, function(value) {
         htmltools::doRenderTags(status_badge(value))
       }, character(1L))
@@ -1024,6 +1027,7 @@ server <- function(input, output, session) {
       "Service" = service,
       "Status" = status,
       "Technician" = technician,
+      "Created" = created,
       check.names = FALSE,
       stringsAsFactors = FALSE
     )
@@ -1463,8 +1467,14 @@ server <- function(input, output, session) {
   output$files_table <- renderTable({
     files <- files_data()
     if (nrow(files) == 0L) return(data.frame(Message = "No files attached."))
-    keep <- intersect(c("original_name", "category", "size_bytes", "storage_location", "created_at", "uploaded_by", "archived_at"), names(files))
-    files[, keep, drop = FALSE]
+    labels <- c(
+      original_name = "File", category = "Type", storage_location = "Storage",
+      created_at = "Created", uploaded_by = "Uploaded by"
+    )
+    keep <- intersect(names(labels), names(files))
+    view <- files[, keep, drop = FALSE]
+    names(view) <- unname(labels[keep])
+    view
   }, striped = TRUE, hover = TRUE, na = "—")
 
   output$file_controls <- renderUI({

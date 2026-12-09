@@ -38,12 +38,16 @@ ticket auto-reply/requester test, and an off-host recovery/pool snapshot policy.
   sections, billing under contact information, and no LDAP or status-history
   rows. Service references now appear at the end of the scientific request.
 - Simplified the project table to Project ID, Customer, Service, colored Status,
-  and Technician, including full customer names with usernames.
+  Technician, and Created, including full customer names with usernames.
 - Limited general-inquiry subjects to 50 characters in the browser, backend
   validation, and database schema.
 - Kept primary action-button labels visible before hover, removed unfilled
   submission fields from the request detail view, and hid SHA-256 values from
   the on-screen file table while retaining checksum verification in storage.
+- Preserved the reviewed project-pool identity and storage paths across Shiny
+  Server's login-style user switch, and made deployment verification exercise
+  that clean-worker environment. Simplified the Files table to File, Type,
+  Storage, Created, and Uploaded by.
 
 ### 2026-10-19
 

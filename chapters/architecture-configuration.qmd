@@ -168,6 +168,13 @@ The application runs as `ppsvf-shiny-user` with primary group `b_profa`. This
 matches the technician pool-access group, but it does not grant application
 roles; roles still come only from the PPSV allowlist and active user records.
 
+Shiny Server launches the application through a login-style user switch that
+can discard values inherited from systemd. Provisioning therefore installs the
+non-secret pool root, reviewed mount source, local-pool flag, and fallback root
+in the runtime user's private `.Renviron` as well as the protected systemd
+environment. Deployment verification reads these settings through a clean
+login-style R process before accepting a release.
+
 The live SQLite database sits in an app-owned `0700` directory and its database,
 WAL, and shared-memory files use `0600`. Database and fallback backups live in
 app-owned `0700` directories with `0600` files. Members of `b_profa` therefore

@@ -174,11 +174,12 @@ testthat::test_that("Shiny test mode renders conditional service and inquiry for
     table <- request_table_view(requests_data())
     testthat::expect_equal(
       names(table),
-      c("Project ID", "Customer", "Service", "Status", "Technician")
+      c("Project ID", "Customer", "Service", "Status", "Technician", "Created")
     )
     testthat::expect_equal(table$Customer, "Assa Yeroslaviz (yeroslaviz)")
     testthat::expect_equal(table$Service, "Branch isolation")
     testthat::expect_equal(table$Status, "Submitted")
     testthat::expect_equal(table$Technician, "Unassigned")
+    testthat::expect_equal(table$Created, app_env$field_value(saved, "created_at"))
   })
 })
