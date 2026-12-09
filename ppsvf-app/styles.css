@@ -1553,6 +1553,8 @@ textarea.form-control {
 
 .btn-primary,
 .btn-primary:focus {
+  color: #fff !important;
+  -webkit-text-fill-color: #fff;
   border-color: #2c3e50;
   background: #2c3e50;
 }
@@ -1560,8 +1562,18 @@ textarea.form-control {
 .btn-primary:hover,
 .btn-primary:active,
 .btn-primary:active:hover {
+  color: #fff !important;
+  -webkit-text-fill-color: #fff;
   border-color: #1f2d3a;
   background: #1f2d3a;
+}
+
+.page-hero .btn-primary,
+.page-hero .btn-primary:focus,
+.page-hero .btn-primary:hover,
+.page-hero .btn-primary:active {
+  color: #2c3e50 !important;
+  -webkit-text-fill-color: #2c3e50;
 }
 
 .btn-secondary,

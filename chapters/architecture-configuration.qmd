@@ -135,10 +135,12 @@ modules, common requests, one-to-one protein or inquiry details, files, status
 history, the durable mail outbox, attachment links, and delivery attempts. The
 current status is constrained to the seven PPSV statuses.
 
-Schema version 4 adds acceptance messages and attachment links while preserving
-existing outbox IDs and delivery attempts. Releases supporting only schema 3
-cannot run against the migrated database; use a schema-4-compatible release for
-code rollback. Database restore remains a separate operator action.
+Schema version 5 adds the tracked `reports` file category and enforces the
+50-character inquiry-subject limit in SQLite. It preserves the acceptance
+messages and attachment links introduced by schema 4, including existing
+outbox IDs and delivery attempts. Releases supporting only schema 4 cannot run
+against the migrated database; use a schema-5-compatible release for code
+rollback. Database restore remains a separate operator action.
 
 The first production deployment creates `PPSV_DB_FILE` only when absent.
 Existing PPSV databases are migrated sequentially inside transactions. A

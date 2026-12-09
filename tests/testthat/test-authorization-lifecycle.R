@@ -299,11 +299,11 @@ testthat::test_that("file actions enforce owner, staff, and admin boundaries dir
     archive_file(request$request_code, result_id, user = admin, ctx = ctx)
   )
   testthat::expect_true(file.exists(result_path))
-  testthat::expect_equal(nrow(list_files(request$request_code, admin, ctx = ctx)), 1L)
+  testthat::expect_equal(nrow(list_files(request$request_code, admin, ctx = ctx)), 2L)
   archived <- list_files(request$request_code, admin, include_archived = TRUE, ctx = ctx)
-  testthat::expect_equal(nrow(archived), 2L)
+  testthat::expect_equal(nrow(archived), 3L)
   testthat::expect_true(nzchar(archived$archived_at[archived$id == result_id]))
-  testthat::expect_equal(nrow(get_request(request$request_code, owner, ctx)$files), 1L)
+  testthat::expect_equal(nrow(get_request(request$request_code, owner, ctx)$files), 2L)
   testthat::expect_error(
     download_file(request$request_code, result_id, user = owner, ctx = ctx),
     class = "ppsv_not_found_error"

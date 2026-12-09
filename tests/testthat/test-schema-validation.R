@@ -1,6 +1,6 @@
 testthat::test_that("fresh schema, migrations, seeds, and vocabulary are exact", {
   ctx <- ppsv_test_context()
-  testthat::expect_equal(ppsv_db_query(ctx, "SELECT version FROM schema_migrations ORDER BY version")$version, 1:4)
+  testthat::expect_equal(ppsv_db_query(ctx, "SELECT version FROM schema_migrations ORDER BY version")$version, 1:5)
   modules <- list_service_modules(ctx = ctx)
   expected_modules <- data.frame(
     slug = c(
@@ -100,7 +100,7 @@ testthat::test_that("supported prior schemas migrate transactionally without los
   testthat::expect_equal(migrated$message, "Migration payload")
   testthat::expect_equal(
     ppsv_db_query(list(config = cfg), "SELECT version FROM schema_migrations ORDER BY version")$version,
-    1:4
+    1:5
   )
 
   con <- ppsv_db_connect(cfg)
@@ -241,6 +241,14 @@ testthat::test_that("general inquiries ignore protein and billing fields", {
   testthat::expect_equal(
     ppsv_validate_request_payload(inquiry)$related_service_module_slug,
     ""
+  )
+  inquiry$inquiry_subject <- strrep("x", PPSV_INQUIRY_SUBJECT_MAX_CHARS)
+  testthat::expect_silent(ppsv_validate_request_payload(inquiry))
+  inquiry$inquiry_subject <- strrep("x", PPSV_INQUIRY_SUBJECT_MAX_CHARS + 1L)
+  testthat::expect_error(
+    ppsv_validate_request_payload(inquiry),
+    "50 characters or shorter",
+    class = "ppsv_validation_error"
   )
 })
 

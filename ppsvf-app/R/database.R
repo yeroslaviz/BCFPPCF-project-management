@@ -306,6 +306,79 @@ ppsv_apply_migration_v4 <- function(con) {
   )
 }
 
+ppsv_apply_migration_v5 <- function(con) {
+  sequences <- DBI::dbGetQuery(
+    con,
+    "SELECT name,seq FROM sqlite_sequence WHERE name='request_files'"
+  )
+  request_files_sql <- ppsv_schema_statements_v1()
+  request_files_sql <- request_files_sql[grepl("^CREATE TABLE request_files ", request_files_sql)]
+  request_files_sql <- sub(
+    "CREATE TABLE request_files ", "CREATE TABLE request_files_v5 ",
+    request_files_sql, fixed = TRUE
+  )
+  request_files_sql <- sub(
+    "('inputs','results')", "('inputs','results','reports')",
+    request_files_sql, fixed = TRUE
+  )
+  DBI::dbExecute(con, request_files_sql)
+  DBI::dbExecute(con, "INSERT INTO request_files_v5 SELECT * FROM request_files")
+  DBI::dbExecute(
+    con,
+    "CREATE TABLE mail_attachments_v5 (
+       outbox_id INTEGER NOT NULL REFERENCES mail_outbox(id) ON DELETE RESTRICT,
+       file_id INTEGER NOT NULL REFERENCES request_files_v5(id) ON DELETE RESTRICT,
+       PRIMARY KEY (outbox_id,file_id)
+     )"
+  )
+  DBI::dbExecute(con, "INSERT INTO mail_attachments_v5 SELECT * FROM mail_attachments")
+  DBI::dbExecute(con, "DROP TABLE mail_attachments")
+  DBI::dbExecute(con, "DROP TABLE request_files")
+  DBI::dbExecute(con, "ALTER TABLE request_files_v5 RENAME TO request_files")
+  DBI::dbExecute(con, "ALTER TABLE mail_attachments_v5 RENAME TO mail_attachments")
+  DBI::dbExecute(con, "CREATE INDEX idx_files_request ON request_files(request_id, archived_at)")
+  for (i in seq_len(nrow(sequences))) {
+    DBI::dbExecute(
+      con,
+      "INSERT INTO sqlite_sequence(name,seq) SELECT 'request_files',? WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name='request_files')",
+      params = list(sequences$seq[[i]])
+    )
+    DBI::dbExecute(
+      con, "UPDATE sqlite_sequence SET seq=MAX(seq,?) WHERE name='request_files'",
+      params = list(sequences$seq[[i]])
+    )
+  }
+  DBI::dbExecute(
+    con,
+    sprintf(
+      paste(
+        "CREATE TRIGGER inquiries_subject_insert BEFORE INSERT ON inquiries",
+        "WHEN length(NEW.subject) > %d",
+        "BEGIN SELECT RAISE(ABORT,'inquiry subject exceeds %d characters'); END"
+      ),
+      PPSV_INQUIRY_SUBJECT_MAX_CHARS,
+      PPSV_INQUIRY_SUBJECT_MAX_CHARS
+    )
+  )
+  DBI::dbExecute(
+    con,
+    sprintf(
+      paste(
+        "CREATE TRIGGER inquiries_subject_update BEFORE UPDATE OF subject ON inquiries",
+        "WHEN length(NEW.subject) > %d",
+        "BEGIN SELECT RAISE(ABORT,'inquiry subject exceeds %d characters'); END"
+      ),
+      PPSV_INQUIRY_SUBJECT_MAX_CHARS,
+      PPSV_INQUIRY_SUBJECT_MAX_CHARS
+    )
+  )
+  DBI::dbExecute(
+    con,
+    "INSERT INTO schema_migrations(version, applied_at) VALUES (5, ?)",
+    params = list(ppsv_now())
+  )
+}
+
 ppsv_seed_reference_data <- function(con) {
   module_sql <- paste(
     "INSERT INTO service_modules(slug,name,description,url,display_order,active)",
@@ -402,6 +475,10 @@ ppsv_initialize_database <- function(config = ppsv_config(), reset = FALSE) {
     if (identical(as.integer(version), 3L)) {
       ppsv_apply_migration_v4(con)
       version <- 4L
+    }
+    if (identical(as.integer(version), 4L)) {
+      ppsv_apply_migration_v5(con)
+      version <- 5L
     }
     if (!identical(as.integer(version), PPSV_SCHEMA_VERSION)) {
       stop("Unsupported PPSV database schema version: ", version, call. = FALSE)

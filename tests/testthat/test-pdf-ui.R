@@ -1,4 +1,4 @@
-testthat::test_that("authorized PDF summaries contain service data, history, and file manifest", {
+testthat::test_that("authorized PDF summaries contain compact request data and file manifest", {
   ctx <- ppsv_test_context()
   owner <- ppsv_test_user(ctx, "alice")
   other <- ppsv_test_user(ctx, "mallory")
@@ -27,12 +27,15 @@ testthat::test_that("authorized PDF summaries contain service data, history, and
     testthat::expect_match(text, "Under review", fixed = TRUE)
     testthat::expect_match(text, "Alice", fixed = TRUE)
     testthat::expect_match(text, "P12345", fixed = TRUE)
-    testthat::expect_match(text, "Reviewed", fixed = TRUE)
-    testthat::expect_match(text, "yeroslaviz", fixed = TRUE)
+    testthat::expect_match(text, "Contact information", fixed = TRUE)
+    testthat::expect_match(text, "Service: Protein Purification", fixed = TRUE)
     testthat::expect_match(text, "construct", fixed = TRUE)
     testthat::expect_match(text, "SHA-256", fixed = TRUE)
     testthat::expect_match(text, substr(request$files$sha256[[1L]], 1L, 12L), fixed = TRUE)
-    testthat::expect_false(grepl("Cost breakdown|Invoice", text, ignore.case = TRUE))
+    testthat::expect_false(grepl(
+      "Cost breakdown|Invoice|Status history|Contact snapshot|LDAP|Service module",
+      text, ignore.case = TRUE
+    ))
   }
 })
 
@@ -52,6 +55,7 @@ testthat::test_that("general-inquiry PDF excludes protein and billing sections",
     text <- paste(system2("pdftotext", c(pdf_file, "-"), stdout = TRUE), collapse = "\n")
     text <- iconv(text, from = "latin1", to = "UTF-8", sub = "")
     testthat::expect_match(text, "General inquiry / consultation", fixed = TRUE)
+    testthat::expect_match(text, "Inquiry: Construct consultation", fixed = TRUE)
     testthat::expect_match(text, "Construct consultation", fixed = TRUE)
     testthat::expect_match(text, "Please advise", fixed = TRUE)
     testthat::expect_match(text, "Molecular cloning", fixed = TRUE)
@@ -142,6 +146,7 @@ testthat::test_that("Shiny test mode renders conditional service and inquiry for
     session$flushReact()
     inquiry <- output$new_request_branch$html
     testthat::expect_match(inquiry, "Your question", fixed = TRUE)
+    testthat::expect_match(inquiry, 'maxlength="50"', fixed = TRUE)
     testthat::expect_false(grepl("Billing code|Protein name", inquiry))
     session$setInputs(service_choice = "protein-purification")
     session$flushReact()
@@ -165,5 +170,15 @@ testthat::test_that("Shiny test mode renders conditional service and inquiry for
     testthat::expect_equal(app_env$field_value(saved, "inquiry_message"), "Unicode αβγ\nSecond line")
     testthat::expect_false(nzchar(app_env$field_value(saved, "billing_code")))
     testthat::expect_false("protein_name" %in% names(saved))
+    refresh_requests()
+    table <- request_table_view(requests_data())
+    testthat::expect_equal(
+      names(table),
+      c("Project ID", "Customer", "Service", "Status", "Technician")
+    )
+    testthat::expect_equal(table$Customer, "Assa Yeroslaviz (yeroslaviz)")
+    testthat::expect_equal(table$Service, "Branch isolation")
+    testthat::expect_equal(table$Status, "Submitted")
+    testthat::expect_equal(table$Technician, "Unassigned")
   })
 })

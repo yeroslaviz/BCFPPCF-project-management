@@ -75,9 +75,21 @@ create_request <- function(payload, uploads = NULL, user, ctx = ppsv_default_con
   payload <- ppsv_apply_billing(payload, user, ctx$config)
   payload <- ppsv_validate_request_payload(payload)
   staging <- new.env(parent = emptyenv())
-  staging$records <- data.frame()
+  staging$sets <- list()
+  staging$request_code <- ""
   success <- FALSE
-  on.exit(if (!success) ppsv_cleanup_staged_uploads(staging$records), add = TRUE)
+  on.exit({
+    if (!success && length(staging$sets)) {
+      lapply(staging$sets, ppsv_cleanup_staged_uploads)
+    }
+    if (!success && nzchar(staging$request_code)) {
+      for (root in c(ctx$config$pool_root, ctx$config$fallback_root)) {
+        ppsv_cleanup_empty_project_directory(root, staging$request_code, user$username)
+      }
+    }
+  }, add = TRUE)
+  report_path <- tempfile("ppsv-request-report-", fileext = ".pdf")
+  on.exit(unlink(report_path), add = TRUE)
 
   request_code <- ppsv_db_transaction(con, {
     db_user <- ppsv_actor_from_connection(con, user)
@@ -85,8 +97,7 @@ create_request <- function(payload, uploads = NULL, user, ctx = ppsv_default_con
     payload <- ppsv_apply_billing(payload, db_user, ctx$config)
     payload <- ppsv_validate_request_payload(payload)
     code <- ppsv_allocate_request_code_in_transaction(con)
-    staging$records <- ppsv_store_uploads(code, uploads, "inputs", db_user$username, ctx$config)
-    storage_state <- if (!nrow(staging$records)) "none" else if (any(staging$records$storage_location == "fallback")) "fallback" else "pool"
+    staging$request_code <- code
     now <- ppsv_now()
     module <- if (payload$request_kind == "service") payload$service_module_slug else NA_character_
     billing <- if (payload$request_kind == "service") payload$billing_code else NA_character_
@@ -102,16 +113,72 @@ create_request <- function(payload, uploads = NULL, user, ctx = ppsv_default_con
         code, payload$request_kind, module, db_user$username, payload$contact_name,
         payload$contact_email, as.integer(db_user$ldap_email_verified %||% 0L),
         as.integer(db_user$ldap_name_verified %||% 0L), payload$research_group,
-        payload$phone, billing, "Submitted", storage_state, now, now
+        payload$phone, billing, "Submitted", "none", now, now
       )
     )
     request_id <- DBI::dbGetQuery(con, "SELECT last_insert_rowid() AS id")$id[[1L]]
     ppsv_insert_request_detail(con, request_id, payload)
-    ppsv_insert_file_records(con, request_id, staging$records, now)
     DBI::dbExecute(
       con,
       "INSERT INTO status_history(request_id,old_status,new_status,note,changed_by,changed_at) VALUES (?,NULL,'Submitted',NULL,?,?)",
       params = list(request_id, db_user$username, now)
+    )
+
+    input_records <- ppsv_store_uploads(
+      code, db_user$username, uploads, "inputs", db_user$username, ctx$config
+    )
+    staging$sets[[length(staging$sets) + 1L]] <- input_records
+    ppsv_insert_file_records(con, request_id, input_records, now)
+
+    request <- ppsv_request_detail_from_connection(
+      con, ppsv_resolve_request_row(con, request_id)
+    )
+    module_row <- if (identical(payload$request_kind, "service")) {
+      DBI::dbGetQuery(
+        con,
+        "SELECT name,description,url FROM service_modules WHERE slug=?",
+        params = list(payload$service_module_slug)
+      )
+    } else if (nzchar(payload$related_service_module_slug)) {
+      DBI::dbGetQuery(
+        con,
+        "SELECT name,description,url FROM service_modules WHERE slug=?",
+        params = list(payload$related_service_module_slug)
+      )
+    } else NULL
+    ppsv_write_request_pdf(
+      request = request,
+      details = request,
+      files = request$files,
+      module = module_row,
+      file = report_path,
+      logo_path = ctx$config$logo_path,
+      public_url = ctx$config$public_url
+    )
+    folder_name <- ppsv_project_folder_name(code, db_user$username)
+    report_name <- paste0(folder_name, "_Request_report.pdf")
+    report_records <- ppsv_store_uploads(
+      code, db_user$username,
+      list(datapath = report_path, name = report_name, type = "application/pdf"),
+      "reports", db_user$username, ctx$config,
+      stored_names = report_name, enforce_limit = FALSE
+    )
+    staging$sets[[length(staging$sets) + 1L]] <- report_records
+    ppsv_insert_file_records(con, request_id, report_records, now)
+    project_root <- if (identical(report_records$storage_location[[1L]], "pool")) {
+      ctx$config$pool_root
+    } else {
+      ctx$config$fallback_root
+    }
+    ppsv_prepare_project_directories(
+      project_root, code, db_user$username
+    )
+    all_records <- rbind(input_records, report_records)
+    storage_state <- if (any(all_records$storage_location == "fallback")) "fallback" else "pool"
+    DBI::dbExecute(
+      con,
+      "UPDATE requests SET storage_state=? WHERE id=?",
+      params = list(storage_state, request_id)
     )
     ppsv_enqueue_request_mail(con, request_id, code, payload, db_user, ctx$config)
     code
@@ -277,7 +344,7 @@ add_files <- function(id, uploads, kind = "inputs", user, ctx = ppsv_default_con
   }
   existing_bytes <- DBI::dbGetQuery(
     con,
-    "SELECT COALESCE(SUM(size_bytes),0) AS bytes FROM request_files WHERE request_id=?",
+    "SELECT COALESCE(SUM(size_bytes),0) AS bytes FROM request_files WHERE request_id=? AND category IN ('inputs','results')",
     params = list(row$id[[1L]])
   )$bytes[[1L]]
   upload_rows <- ppsv_upload_rows(uploads)
@@ -288,7 +355,10 @@ add_files <- function(id, uploads, kind = "inputs", user, ctx = ppsv_default_con
       "ppsv_storage_error"
     )
   }
-  records <- ppsv_store_uploads(row$request_code[[1L]], uploads, kind, user$username, ctx$config)
+  records <- ppsv_store_uploads(
+    row$request_code[[1L]], row$owner_username[[1L]], uploads, kind,
+    user$username, ctx$config
+  )
   success <- FALSE
   on.exit(if (!success) ppsv_cleanup_staged_uploads(records), add = TRUE)
   ppsv_db_transaction(con, {
@@ -299,7 +369,7 @@ add_files <- function(id, uploads, kind = "inputs", user, ctx = ppsv_default_con
     # pre-staging total and exceed the per-request limit.
     serialized_bytes <- DBI::dbGetQuery(
       con,
-      "SELECT COALESCE(SUM(size_bytes),0) AS bytes FROM request_files WHERE request_id=?",
+      "SELECT COALESCE(SUM(size_bytes),0) AS bytes FROM request_files WHERE request_id=? AND category IN ('inputs','results')",
       params = list(latest$id[[1L]])
     )$bytes[[1L]]
     staged_bytes <- if (nrow(records)) sum(as.numeric(records$size_bytes)) else 0

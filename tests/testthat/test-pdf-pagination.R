@@ -51,10 +51,10 @@ testthat::test_that("long PDF values continue across pages inside the body margi
   testthat::expect_match(compact, "SEQUENCE_END_SENTINEL", fixed = TRUE)
   testthat::expect_match(compact, "REFERENCE_END_SENTINEL", fixed = TRUE)
   testthat::expect_match(compact, "Uncleavedsequence(continued)", fixed = TRUE)
-  testthat::expect_gt(sum(grepl("PPSV request summary", extracted, fixed = TRUE)), 3L)
+  testthat::expect_gt(sum(grepl("PPSV request report", extracted, fixed = TRUE)), 3L)
   # A section heading must share its page with the first field.
   pages <- strsplit(paste(extracted, collapse = "\n"), "\f", fixed = TRUE)[[1L]]
-  contact_page <- pages[grepl("Contact snapshot", pages, fixed = TRUE)]
+  contact_page <- pages[grepl("Contact information", pages, fixed = TRUE)]
   testthat::expect_length(contact_page, 1L)
   testthat::expect_match(contact_page, "Alice Example", fixed = TRUE)
 

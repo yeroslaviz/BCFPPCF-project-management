@@ -18,6 +18,15 @@ ppsv_random_stored_name <- function(original_name) {
   paste0(substr(digest::digest(entropy, algo = "sha256", serialize = FALSE), 1L, 32L), extension)
 }
 
+ppsv_project_folder_name <- function(request_code, owner_username) {
+  code <- toupper(ppsv_scalar(request_code))
+  owner <- ppsv_normalize_username(owner_username)
+  if (!grepl("^PPSV[0-9]{6}$", code)) {
+    ppsv_abort("Unsafe request code for storage.", "ppsv_storage_error")
+  }
+  paste(code, owner, sep = "_")
+}
+
 ppsv_path_is_within <- function(path, root) {
   path <- normalizePath(path, winslash = "/", mustWork = TRUE)
   root <- sub("/+$", "", normalizePath(root, winslash = "/", mustWork = TRUE))
@@ -106,12 +115,15 @@ ppsv_select_storage_root <- function(config) {
   ppsv_abort("Neither the PPSV pool nor fallback upload storage is writable.", "ppsv_storage_error")
 }
 
-ppsv_prepare_storage_directory <- function(root, request_code, category) {
+ppsv_prepare_storage_directory <- function(root, request_code, owner_username, category) {
   if (!ppsv_storage_root_usable(root)) {
     ppsv_abort("The PPSV storage root is unavailable, unwritable, or symbolic.", "ppsv_storage_error")
   }
+  if (!category %in% c("inputs", "results", "reports")) {
+    ppsv_abort("File category must be inputs, results, or reports.", "ppsv_storage_error")
+  }
   root_normal <- normalizePath(root, winslash = "/", mustWork = TRUE)
-  request_dir <- file.path(root_normal, request_code)
+  request_dir <- file.path(root_normal, ppsv_project_folder_name(request_code, owner_username))
   category_dir <- file.path(request_dir, category)
 
   for (candidate in c(request_dir, category_dir)) {
@@ -142,10 +154,44 @@ ppsv_prepare_storage_directory <- function(root, request_code, category) {
   category_dir
 }
 
-ppsv_choose_storage_directory <- function(config, request_code, category) {
+ppsv_prepare_project_directories <- function(root, request_code, owner_username) {
+  directories <- vapply(
+    c("inputs", "results", "reports"),
+    function(category) ppsv_prepare_storage_directory(
+      root, request_code, owner_username, category
+    ),
+    character(1L)
+  )
+  unname(directories)
+}
+
+ppsv_cleanup_empty_project_directory <- function(root, request_code, owner_username) {
+  if (!ppsv_storage_root_usable(root, writable = FALSE)) return(invisible(FALSE))
+  root_normal <- normalizePath(root, winslash = "/", mustWork = TRUE)
+  project_dir <- file.path(
+    root_normal, ppsv_project_folder_name(request_code, owner_username)
+  )
+  if (!dir.exists(project_dir) || ppsv_is_symlink(project_dir) ||
+      !ppsv_path_is_within(project_dir, root_normal)) return(invisible(FALSE))
+  for (category in c("inputs", "results", "reports")) {
+    directory <- file.path(project_dir, category)
+    if (dir.exists(directory) && !ppsv_is_symlink(directory) &&
+        !length(list.files(directory, all.files = TRUE, no.. = TRUE))) {
+      unlink(directory, recursive = FALSE)
+    }
+  }
+  if (!length(list.files(project_dir, all.files = TRUE, no.. = TRUE))) {
+    unlink(project_dir, recursive = FALSE)
+  }
+  invisible(!dir.exists(project_dir))
+}
+
+ppsv_choose_storage_directory <- function(config, request_code, owner_username, category) {
   if (ppsv_pool_root_usable(config)) {
     directory <- tryCatch(
-      ppsv_prepare_storage_directory(config$pool_root, request_code, category),
+      ppsv_prepare_storage_directory(
+        config$pool_root, request_code, owner_username, category
+      ),
       error = function(error) NULL
     )
     if (!is.null(directory)) {
@@ -159,7 +205,9 @@ ppsv_choose_storage_directory <- function(config, request_code, category) {
   if (isTRUE(fallback_usable)) {
     Sys.chmod(config$fallback_root, mode = "2770", use_umask = FALSE)
     directory <- tryCatch(
-      ppsv_prepare_storage_directory(config$fallback_root, request_code, category),
+      ppsv_prepare_storage_directory(
+        config$fallback_root, request_code, owner_username, category
+      ),
       error = function(error) NULL
     )
     if (!is.null(directory)) {
@@ -200,23 +248,31 @@ ppsv_upload_total_bytes <- function(rows) {
 # Copy uploaded temporary files to generated names. The returned data frame is
 # suitable for insertion into request_files. On failure, only files created by
 # this call are removed.
-ppsv_store_uploads <- function(request_code, uploads, category, uploaded_by, config) {
+ppsv_store_uploads <- function(request_code, owner_username, uploads, category,
+                               uploaded_by, config, stored_names = NULL,
+                               enforce_limit = !identical(category, "reports")) {
   rows <- ppsv_upload_rows(uploads)
   if (!length(rows)) return(data.frame())
-  if (!category %in% c("inputs", "results")) {
-    ppsv_abort("File category must be inputs or results.", "ppsv_storage_error")
+  if (!category %in% c("inputs", "results", "reports")) {
+    ppsv_abort("File category must be inputs, results, or reports.", "ppsv_storage_error")
   }
   if (!grepl("^PPSV[0-9]{6}$", request_code)) {
     ppsv_abort("Unsafe request code for storage.", "ppsv_storage_error")
   }
+  owner_username <- ppsv_normalize_username(owner_username)
+  if (!is.null(stored_names) && length(stored_names) != length(rows)) {
+    ppsv_abort("Stored file names do not match the upload set.", "ppsv_storage_error")
+  }
   total <- ppsv_upload_total_bytes(rows)
-  if (total > config$max_upload_mb * 1024^2) {
+  if (isTRUE(enforce_limit) && total > config$max_upload_mb * 1024^2) {
     ppsv_abort(
       sprintf("Uploads exceed the configured %.0f MB request limit.", config$max_upload_mb),
       "ppsv_storage_error"
     )
   }
-  target <- ppsv_choose_storage_directory(config, request_code, category)
+  target <- ppsv_choose_storage_directory(
+    config, request_code, owner_username, category
+  )
   directory <- target$directory
 
   created <- character()
@@ -228,7 +284,15 @@ ppsv_store_uploads <- function(request_code, uploads, category, uploaded_by, con
     upload <- rows[[i]]
     source <- ppsv_validate_upload_source(upload)
     original <- ppsv_safe_original_name(upload$name %||% basename(source))
-    stored <- ppsv_random_stored_name(original)
+    stored <- if (is.null(stored_names)) {
+      ppsv_random_stored_name(original)
+    } else {
+      candidate <- ppsv_safe_original_name(stored_names[[i]])
+      if (!identical(candidate, ppsv_scalar(stored_names[[i]]))) {
+        ppsv_abort("Unsafe generated file name for storage.", "ppsv_storage_error")
+      }
+      candidate
+    }
     destination <- file.path(directory, stored)
     if (file.exists(destination) || ppsv_is_symlink(destination) ||
         !file.copy(source, destination, overwrite = FALSE, copy.mode = FALSE)) {
@@ -303,7 +367,7 @@ ppsv_reconcile_storage <- function(ctx = ppsv_default_context()) {
   rows <- DBI::dbGetQuery(
     con,
     paste(
-      "SELECT f.id,f.absolute_path,f.stored_name,f.category,f.sha256,r.request_code",
+      "SELECT f.id,f.absolute_path,f.stored_name,f.category,f.sha256,r.request_code,r.owner_username",
       "FROM request_files f JOIN requests r ON r.id=f.request_id",
       "WHERE f.storage_location='fallback' AND f.archived_at IS NULL ORDER BY f.id"
     )
@@ -313,7 +377,9 @@ ppsv_reconcile_storage <- function(ctx = ppsv_default_context()) {
     row <- rows[i, ]
     source <- ppsv_validate_stored_path(row$absolute_path, "fallback", config, row$sha256)
     directory <- tryCatch(
-      ppsv_prepare_storage_directory(config$pool_root, row$request_code, row$category),
+      ppsv_prepare_storage_directory(
+        config$pool_root, row$request_code, row$owner_username, row$category
+      ),
       error = function(error) NULL
     )
     if (is.null(directory)) next

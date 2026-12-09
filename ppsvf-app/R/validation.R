@@ -21,6 +21,8 @@ PPSV_INQUIRY_CONTACT_FIELDS <- c(
   "contact_name", "contact_email", "research_group", "phone"
 )
 
+PPSV_INQUIRY_SUBJECT_MAX_CHARS <- 50L
+
 ppsv_form_field_spec <- function() {
   data.frame(
     field = c(PPSV_REQUIRED_CONTACT_FIELDS, PPSV_REQUIRED_PROTEIN_FIELDS, PPSV_OPTIONAL_PROTEIN_FIELDS),
@@ -96,6 +98,12 @@ ppsv_validate_request_payload <- function(payload) {
     normalized$inquiry_subject <- ppsv_scalar(payload$inquiry_subject %||% payload$subject)
     normalized$inquiry_message <- ppsv_scalar(payload$inquiry_message %||% payload$message)
     if (!nzchar(normalized$inquiry_subject)) errors$inquiry_subject <- "is required"
+    if (nchar(normalized$inquiry_subject, type = "chars") > PPSV_INQUIRY_SUBJECT_MAX_CHARS) {
+      errors$inquiry_subject <- sprintf(
+        "must be %d characters or shorter",
+        PPSV_INQUIRY_SUBJECT_MAX_CHARS
+      )
+    }
     if (!nzchar(normalized$inquiry_message)) errors$inquiry_message <- "is required"
   } else {
     module <- ppsv_scalar(payload$service_module_slug)

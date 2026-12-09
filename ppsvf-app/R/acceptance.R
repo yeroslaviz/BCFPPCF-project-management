@@ -92,9 +92,9 @@ accept_request <- function(id, message = NULL, recipient = NULL, user,
       ppsv_abort("The acceptance PDF would exceed the configured request storage limit.", "ppsv_storage_error")
     }
     staging$records <- ppsv_store_uploads(
-      request$request_code,
+      request$request_code, request$owner_username,
       list(datapath = pdf_path, name = paste0(request$request_code, "-acceptance.pdf"), type = "application/pdf"),
-      "results", actor$username, ctx$config
+      "reports", actor$username, ctx$config, enforce_limit = FALSE
     )
     ppsv_insert_file_records(con, request$id, staging$records, now)
     file_id <- DBI::dbGetQuery(con, "SELECT last_insert_rowid() AS id")$id[[1L]]

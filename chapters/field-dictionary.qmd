@@ -104,8 +104,10 @@ The following eight fields may be blank.
 | 8 | Localisation | `localisation` | Optional text. |
 
 Unicode and multiline values are retained in the database and PPSV PDF. The PDF
-also includes request/module information, current status and history, and the
-file manifest; it contains no price, cost, or invoice section.
+uses compact two-column contact and scientific sections, includes the current
+status and active file manifest, and places the service reference at the end of
+the scientific request. It omits LDAP verification rows, status history, and
+all price, cost, or invoice sections.
 
 ## General inquiry / consultation
 
@@ -116,7 +118,7 @@ required fields are:
 - E-mail
 - Research group
 - Phone
-- Subject
+- Subject (maximum 50 characters)
 - Message
 
 The requester may select one optional related service and attach optional

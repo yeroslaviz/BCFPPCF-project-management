@@ -18,19 +18,26 @@ testthat::test_that("staff acceptance saves a PDF and queues it for the verified
     testthat::expect_equal(mail$status, "pending")
     testthat::expect_match(mail$subject, "PPSV project accepted", fixed = TRUE)
     testthat::expect_match(mail$body, "A PDF report containing your project details is attached.", fixed = TRUE)
-    file <- ppsv_db_query(ctx, "SELECT * FROM request_files WHERE mime_type='application/pdf'")
-    testthat::expect_equal(file$category, "results")
+    file <- ppsv_db_query(
+      ctx,
+      "SELECT * FROM request_files WHERE original_name=?",
+      list(paste0(request$request_code, "-acceptance.pdf"))
+    )
+    testthat::expect_equal(file$category, "reports")
     testthat::expect_equal(file$original_name, paste0(request$request_code, "-acceptance.pdf"))
     testthat::expect_equal(file$storage_location, "pool")
     testthat::expect_equal(accepted$storage_state, "pool")
-    testthat::expect_true(ppsv_path_is_within(file$absolute_path, file.path(ctx$config$pool_root, request$request_code, "results")))
+    testthat::expect_true(ppsv_path_is_within(
+      file$absolute_path,
+      file.path(ctx$config$pool_root, paste0(request$request_code, "_alice"), "reports")
+    ))
     pdf <- download_file(request$request_code, file$id, owner, ctx)
     testthat::expect_equal(rawToChar(readBin(pdf, "raw", n = 4L)), "%PDF")
     testthat::expect_equal(digest::digest(file = pdf, algo = "sha256", serialize = FALSE), file$sha256)
     attachment <- ppsv_db_query(ctx, "SELECT * FROM mail_attachments")
     testthat::expect_equal(attachment$outbox_id, mail$id)
     testthat::expect_equal(attachment$file_id, file$id)
-    testthat::expect_length(accepted$files$id, 1L)
+    testthat::expect_length(accepted$files$id, 2L)
 
     captured <- NULL
     sender <- function(message, config) {
@@ -65,7 +72,7 @@ testthat::test_that("acceptance requires staff, an eligible project, and reviewe
   testthat::expect_equal(get_request(request$request_code, staff, ctx)$acceptance_recipient, "")
   testthat::expect_error(accept_request(request$request_code, user = staff, ctx = ctx), "no verified LDAP email")
   testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM mail_attachments")), 0L)
-  testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM request_files")), 0L)
+  testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM request_files")), 1L)
 })
 
 testthat::test_that("manual acceptance is deduplicated and retains the same PDF across retries and edits", {
@@ -78,9 +85,13 @@ testthat::test_that("manual acceptance is deduplicated and retains the same PDF 
   accept_request(request$request_code, message = "Dear Alice,\nWe can proceed. Your report is attached.", user = staff, ctx = ctx)
   history <- get_request(request$request_code, staff, ctx)$status_history
   testthat::expect_match(tail(history$note, 1L), "confirmation with PDF queued", fixed = TRUE)
-  original <- ppsv_db_query(ctx, "SELECT * FROM request_files")
+  original <- ppsv_db_query(
+    ctx,
+    "SELECT * FROM request_files WHERE original_name=?",
+    list(paste0(request$request_code, "-acceptance.pdf"))
+  )
   testthat::expect_error(accept_request(request$request_code, user = staff, ctx = ctx), "already exists")
-  testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM request_files")), 1L)
+  testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM request_files")), 2L)
   update_request(request$request_code, list(protein_name = "Changed after acceptance"), user = staff, ctx = ctx)
   seen <- character()
   sender <- function(message, config) {
@@ -107,10 +118,14 @@ testthat::test_that("acceptance PDF uses fallback and remains attachable after p
   request <- create_request(ppsv_valid_inquiry_payload(), user = owner, ctx = ctx)
   accepted <- accept_request(request$request_code, user = staff, ctx = ctx)
   testthat::expect_equal(accepted$storage_state, "fallback")
-  file <- ppsv_db_query(ctx, "SELECT * FROM request_files")
+  file <- ppsv_db_query(
+    ctx,
+    "SELECT * FROM request_files WHERE original_name=?",
+    list(paste0(request$request_code, "-acceptance.pdf"))
+  )
   testthat::expect_equal(file$storage_location, "fallback")
   dir.create(ctx$config$pool_root)
-  testthat::expect_equal(ppsv_reconcile_storage(ctx), 1L)
+  testthat::expect_equal(ppsv_reconcile_storage(ctx), 2L)
   path <- download_file(request$request_code, file$id, owner, ctx)
   testthat::expect_true(ppsv_path_is_within(path, ctx$config$pool_root))
   seen <- NULL
@@ -137,10 +152,13 @@ testthat::test_that("failed acceptance rolls back status, PDF record, outbox and
   after <- get_request(request$request_code, staff, ctx)
   testthat::expect_equal(after$current_status, "Submitted")
   testthat::expect_equal(nrow(after$status_history), 1L)
-  testthat::expect_equal(nrow(after$files), 0L)
+  testthat::expect_equal(nrow(after$files), 1L)
   testthat::expect_equal(nrow(after$mail), 1L)
   testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM mail_attachments")), 0L)
-  testthat::expect_length(list.files(ctx$config$pool_root, recursive = TRUE), 0L)
+  testthat::expect_equal(
+    list.files(ctx$config$pool_root, recursive = TRUE),
+    "PPSV000001_alice/reports/PPSV000001_alice_Request_report.pdf"
+  )
 })
 
 testthat::test_that("mail configuration and storage failures prevent partial acceptance", {
@@ -151,10 +169,13 @@ testthat::test_that("mail configuration and storage failures prevent partial acc
     request <- create_request(ppsv_valid_inquiry_payload(), user = owner, ctx = ctx)
     if (failure == "unapproved") ctx$config$service_identity_authorized <- FALSE
     if (failure == "quota") ctx$config$max_upload_mb <- 0.001
-    if (failure == "storage") file.create(ctx$config$fallback_root)
+    if (failure == "storage") {
+      unlink(ctx$config$fallback_root, recursive = TRUE)
+      writeLines("blocked", ctx$config$fallback_root)
+    }
     testthat::expect_error(accept_request(request$request_code, user = staff, ctx = ctx))
     testthat::expect_equal(get_request(request$request_code, staff, ctx)$current_status, "Submitted")
     testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM mail_outbox WHERE message_kind='acceptance'")), 0L)
-    testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM request_files")), 0L)
+    testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM request_files")), 1L)
   }
 })

@@ -39,9 +39,13 @@ list_requests <- function(user, include_archived = FALSE, ctx = ppsv_default_con
   sql <- paste(
     "SELECT r.id,r.request_code,r.request_kind,r.service_module_slug,m.name AS service_module_name,",
     "r.owner_username,r.assignee_username,r.contact_name,r.contact_email,r.current_status,",
+    "COALESCE(NULLIF(trim(owner.display_name),''),r.contact_name,r.owner_username) AS owner_name,",
+    "COALESCE(NULLIF(trim(assignee.display_name),''),r.assignee_username) AS assignee_name,",
     "p.protein_name,i.subject AS inquiry_subject,",
     "r.ticket_state,r.storage_state,r.archived_at,r.created_at,r.updated_at",
     "FROM requests r LEFT JOIN service_modules m ON m.slug=r.service_module_slug",
+    "LEFT JOIN users owner ON owner.username=r.owner_username",
+    "LEFT JOIN users assignee ON assignee.username=r.assignee_username",
     "LEFT JOIN protein_submissions p ON p.request_id=r.id",
     "LEFT JOIN inquiries i ON i.request_id=r.id"
   )

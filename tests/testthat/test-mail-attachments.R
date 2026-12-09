@@ -26,7 +26,7 @@ testthat::test_that("mailR receives the validated PDF and its public filename", 
   mail <- ppsv_mail_message(
     "ppsv-service@biochem.mpg.de", "alice@example.org", "PPSV000001 accepted",
     "Your project has been accepted.", reply_to = "ppsv-request@biochem.mpg.de",
-    kind = "acceptance", attachments = "/pool/PPSV000001/results/unique-name.pdf",
+    kind = "acceptance", attachments = "/pool/PPSV000001_alice/reports/unique-name.pdf",
     attachment_names = "PPSV000001-project-report.pdf"
   )
   injected_transport <- function(...) captured <<- list(...)
@@ -152,7 +152,7 @@ testthat::test_that("attachments resolve their current pool path after fallback 
   testthat::expect_equal(file$storage_location, "fallback")
   ppsv_test_queue_attachment(ctx, request, file$id[[1L]])
   dir.create(ctx$config$pool_root)
-  testthat::expect_equal(ppsv_reconcile_storage(ctx), 1L)
+  testthat::expect_equal(ppsv_reconcile_storage(ctx), 2L)
   reconciled <- ppsv_db_query(ctx, "SELECT * FROM request_files LIMIT 1")
   testthat::expect_equal(reconciled$storage_location, "pool")
   testthat::expect_false(identical(reconciled$absolute_path, file$absolute_path))
@@ -192,11 +192,15 @@ testthat::test_that("a file from a different request cannot be attached", {
   ctx <- ppsv_test_context()
   user <- ppsv_test_user(ctx, "alice")
   first <- create_request(ppsv_valid_inquiry_payload(), user = user, ctx = ctx)
-  create_request(
+  second <- create_request(
     ppsv_valid_inquiry_payload(), user = user, ctx = ctx,
     uploads = ppsv_test_upload(attr(ctx, "test_root"), "other-project.pdf", "%PDF private")
   )
-  file <- ppsv_db_query(ctx, "SELECT * FROM request_files LIMIT 1")
+  file <- ppsv_db_query(
+    ctx,
+    "SELECT * FROM request_files WHERE request_id=? AND category='inputs'",
+    list(second$id)
+  )
   id <- ppsv_test_queue_attachment(ctx, first, file$id[[1L]])
   result <- ppsv_process_mail_outbox(
     send_fun = function(...) stop("Transport must not be called"),

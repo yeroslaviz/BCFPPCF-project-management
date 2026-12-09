@@ -74,11 +74,11 @@ ppsv_pdf_open_device <- function(file) {
     stop("Could not create PDF output directory: ", directory, call. = FALSE)
   }
   if (capabilities("cairo")) {
-    grDevices::cairo_pdf(file, width = 8.27, height = 11.69, family = "sans")
+    grDevices::cairo_pdf(file, width = 8.27, height = 11.69, family = "Helvetica")
   } else {
     grDevices::pdf(
       file, width = 8.27, height = 11.69, paper = "special",
-      family = "sans", useDingbats = FALSE
+      family = "Helvetica", useDingbats = FALSE
     )
   }
 }
@@ -127,15 +127,15 @@ ppsv_write_request_pdf <- function(request, details = list(), status_history = d
   if (!is.data.frame(status_history)) status_history <- as.data.frame(status_history, stringsAsFactors = FALSE)
   if (!is.data.frame(files)) files <- as.data.frame(files, stringsAsFactors = FALSE)
 
-  navy <- "#123047"
+  navy <- "#243746"
   teal <- "#007E87"
   pale <- "#EAF5F4"
-  ink <- "#1F2A30"
-  muted <- "#60717B"
+  ink <- "#263238"
+  muted <- "#607D8B"
   line <- "#CBD8DC"
   logo <- ppsv_pdf_read_logo(logo_path)
   page <- 0L
-  y <- 0.80
+  y <- 0.88
   ppsv_pdf_open_device(file)
   on.exit(try(grDevices::dev.off(), silent = TRUE), add = TRUE)
   graphics::par(mar = c(0, 0, 0, 0), xpd = NA)
@@ -144,37 +144,41 @@ ppsv_write_request_pdf <- function(request, details = list(), status_history = d
     graphics::plot.new()
     graphics::plot.window(xlim = c(0, 1), ylim = c(0, 1), xaxs = "i", yaxs = "i")
     grid::grid.rect(
-      x = 0.5, y = 0.94, width = 1, height = 0.12,
+      x = 0.5, y = 0.962, width = 1, height = 0.076,
       gp = grid::gpar(fill = navy, col = NA)
     )
-    if (!is.null(logo) && page == 1L) {
-      grid::grid.raster(logo, x = 0.13, y = 0.94, width = 0.15, height = 0.075)
+    grid::grid.rect(
+      x = 0.5, y = 0.921, width = 1, height = 0.006,
+      gp = grid::gpar(fill = teal, col = NA)
+    )
+    if (!is.null(logo)) {
+      grid::grid.raster(logo, x = 0.11, y = 0.963, width = 0.11, height = 0.052)
     } else {
       grid::grid.text(
-        "PPSV", x = 0.06, y = 0.946, just = c("left", "centre"),
-        gp = grid::gpar(col = "white", fontsize = 17, fontface = "bold")
+        "PPSV", x = 0.055, y = 0.963, just = c("left", "centre"),
+        gp = grid::gpar(col = "white", fontsize = 14, fontface = "bold")
       )
     }
     grid::grid.text(
-      PPSV_FACILITY_NAME, x = 0.94, y = 0.953, just = c("right", "centre"),
-      gp = grid::gpar(col = "white", fontsize = 7.8, fontface = "bold")
+      PPSV_FACILITY_NAME, x = 0.945, y = 0.972, just = c("right", "centre"),
+      gp = grid::gpar(col = "white", fontsize = 7.2, fontface = "bold")
     )
     grid::grid.text(
       paste(PPSV_FACILITY_EMAIL, PPSV_FACILITY_PHONE, sep = "  |  "),
-      x = 0.94, y = 0.918, just = c("right", "centre"),
-      gp = grid::gpar(col = "#DCEAED", fontsize = 6.4)
+      x = 0.945, y = 0.947, just = c("right", "centre"),
+      gp = grid::gpar(col = "#DCEAED", fontsize = 6.1)
     )
     grid::grid.segments(
       0.055, 0.055, 0.945, 0.055,
       gp = grid::gpar(col = line, lwd = 0.8)
     )
-    footer <- paste0("PPSV request summary  |  Page ", page)
+    footer <- paste0("PPSV request report  |  Page ", page)
     if (nzchar(public_url)) footer <- paste(footer, sub("/+$", "", public_url), sep = "  |  ")
     grid::grid.text(
       footer, x = 0.055, y = 0.035, just = c("left", "centre"),
       gp = grid::gpar(col = muted, fontsize = 6.0)
     )
-    y <<- 0.842
+    y <<- 0.895
   }
 
   new_page <- function() {
@@ -186,17 +190,12 @@ ppsv_write_request_pdf <- function(request, details = list(), status_history = d
     if (y - height < 0.075) new_page()
   }
 
-  section <- function(title, subtitle = "") {
-    # Keep the section heading with at least a two-line first field.
-    ensure_space((if (nzchar(subtitle)) 0.073 else 0.047) + 0.069)
-    graphics::rect(0.055, y - 0.034, 0.945, y + 0.008, col = pale, border = NA)
-    graphics::rect(0.055, y - 0.034, 0.062, y + 0.008, col = teal, border = NA)
-    graphics::text(0.075, y - 0.011, title, adj = c(0, 0.5), cex = 0.90, font = 2, col = navy)
-    y <<- y - 0.047
-    if (nzchar(subtitle)) {
-      graphics::text(0.065, y, subtitle, adj = c(0, 1), cex = 0.61, col = muted)
-      y <<- y - 0.026
-    }
+  section <- function(title) {
+    ensure_space(0.102)
+    graphics::rect(0.055, y - 0.032, 0.945, y + 0.006, col = pale, border = NA)
+    graphics::rect(0.055, y - 0.032, 0.062, y + 0.006, col = teal, border = NA)
+    graphics::text(0.075, y - 0.013, title, adj = c(0, 0.5), cex = 0.90, font = 2, col = navy)
+    y <<- y - 0.050
   }
 
   field <- function(label, value, show_blank = FALSE) {
@@ -205,53 +204,126 @@ ppsv_write_request_pdf <- function(request, details = list(), status_history = d
       if (!show_blank) return(invisible(NULL))
       value <- "Not provided"
     }
-    wrapped <- ppsv_pdf_wrap_text(value, width = 0.57, cex = 0.65)
-    label_lines <- ppsv_pdf_wrap_text(label, width = 0.275, cex = 0.61, font = 2L)
+    wrapped <- ppsv_pdf_wrap_text(value, width = 0.63, cex = 0.78)
+    label_lines <- ppsv_pdf_wrap_text(label, width = 0.215, cex = 0.72, font = 2L)
     first <- TRUE
     while (length(wrapped) || length(label_lines)) {
       if (!first && !length(label_lines) && length(wrapped)) {
-        label_lines <- ppsv_pdf_wrap_text(paste(label, "(continued)"), width = 0.275, cex = 0.61, font = 2L)
+        label_lines <- ppsv_pdf_wrap_text(paste(label, "(continued)"), width = 0.215, cex = 0.72, font = 2L)
       }
-      height <- 0.029 + 0.020 * max(length(wrapped), length(label_lines))
+      height <- 0.026 + 0.021 * max(length(wrapped), length(label_lines))
       # Normal fields stay together. A field longer than a page is rendered in
       # bounded chunks with its label repeated on the following page.
-      if (height <= 0.842 - 0.075) {
+      if (height <= 0.895 - 0.075) {
         ensure_space(height)
       } else {
-        ensure_space(0.029 + 0.020 * min(max(length(label_lines), 1L), 2L))
+        ensure_space(0.026 + 0.021 * min(max(length(label_lines), 1L), 2L))
       }
-      capacity <- max(1L, floor((y - 0.075 - 0.029) / 0.020))
+      capacity <- max(1L, floor((y - 0.075 - 0.026) / 0.021))
       count <- min(max(length(wrapped), length(label_lines)), capacity)
       value_count <- min(length(wrapped), count)
       label_count <- min(length(label_lines), count)
       if (label_count) {
         graphics::text(
-          rep(0.065, label_count), y - (seq_len(label_count) - 1L) * 0.020,
-          label_lines[seq_len(label_count)], adj = c(0, 1), cex = 0.61, font = 2, col = teal
+          rep(0.065, label_count), y - (seq_len(label_count) - 1L) * 0.021,
+          label_lines[seq_len(label_count)], adj = c(0, 1), cex = 0.72, font = 2, col = muted
         )
         label_lines <- label_lines[-seq_len(label_count)]
       }
       if (value_count) {
         graphics::text(
-          rep(0.36, value_count), y - (seq_len(value_count) - 1L) * 0.020,
-          wrapped[seq_len(value_count)], adj = c(0, 1), cex = 0.65, col = ink
+          rep(0.30, value_count), y - (seq_len(value_count) - 1L) * 0.021,
+          wrapped[seq_len(value_count)], adj = c(0, 1), cex = 0.78, col = ink
         )
         wrapped <- wrapped[-seq_len(value_count)]
       }
-      y <<- y - 0.029 - 0.020 * count
+      y <<- y - 0.026 - 0.021 * count
       first <- FALSE
       if (length(wrapped) || length(label_lines)) new_page()
     }
     invisible(NULL)
   }
 
+  pdf_cell <- function(label, value, show_blank = FALSE) {
+    value <- ppsv_pdf_scalar(value)
+    if (!nzchar(trimws(value))) {
+      if (!show_blank) return(NULL)
+      value <- "Not provided"
+    }
+    list(label = label, value = value)
+  }
+
+  paired_row <- function(left = NULL, right = NULL) {
+    if (is.null(left) && is.null(right)) return(invisible(NULL))
+    cells <- list(left, right)
+    x <- c(0.065, 0.515)
+    remaining <- lapply(cells, function(cell) {
+      if (is.null(cell)) character() else ppsv_pdf_wrap_text(cell$value, width = 0.405, cex = 0.78)
+    })
+    started <- c(FALSE, FALSE)
+    repeat {
+      active <- vapply(seq_along(cells), function(index) {
+        !is.null(cells[[index]]) && length(remaining[[index]]) > 0L
+      }, logical(1L))
+      if (!any(active)) break
+      labels <- lapply(seq_along(cells), function(index) {
+        if (!active[[index]]) return(character())
+        text <- if (started[[index]]) paste(cells[[index]]$label, "(continued)") else cells[[index]]$label
+        ppsv_pdf_wrap_text(text, width = 0.405, cex = 0.72, font = 2L)
+      })
+      label_count <- max(vapply(labels, length, integer(1L)))
+      total_lines <- max(vapply(remaining, length, integer(1L)))
+      full_height <- 0.018 * label_count + 0.021 * total_lines + 0.022
+      if (full_height <= 0.895 - 0.075) ensure_space(full_height)
+      capacity <- floor((y - 0.075 - 0.018 * label_count - 0.022) / 0.021)
+      if (capacity < 1L) {
+        new_page()
+        next
+      }
+      count <- min(total_lines, capacity)
+      for (index in seq_along(cells)) {
+        if (!active[[index]]) next
+        if (length(labels[[index]])) {
+          graphics::text(
+            rep(x[[index]], length(labels[[index]])),
+            y - (seq_along(labels[[index]]) - 1L) * 0.018,
+            labels[[index]], adj = c(0, 1), cex = 0.72, font = 2, col = muted
+          )
+        }
+        value_count <- min(length(remaining[[index]]), count)
+        if (value_count) {
+          graphics::text(
+            rep(x[[index]], value_count),
+            y - 0.018 * label_count - (seq_len(value_count) - 1L) * 0.021,
+            remaining[[index]][seq_len(value_count)],
+            adj = c(0, 1), cex = 0.78, col = ink
+          )
+          remaining[[index]] <- remaining[[index]][-seq_len(value_count)]
+        }
+        started[[index]] <- TRUE
+      }
+      y <<- y - 0.018 * label_count - 0.021 * count - 0.022
+      if (any(vapply(remaining, length, integer(1L)) > 0L)) new_page()
+    }
+    invisible(NULL)
+  }
+
+  paired_fields <- function(fields) {
+    fields <- Filter(Negate(is.null), fields)
+    if (!length(fields)) return(invisible(NULL))
+    for (index in seq(1L, length(fields), by = 2L)) {
+      paired_row(fields[[index]], if (index + 1L <= length(fields)) fields[[index + 1L]] else NULL)
+    }
+    invisible(NULL)
+  }
+
   note <- function(text) {
-    wrapped <- ppsv_pdf_wrap_text(ppsv_pdf_scalar(text), width = 0.87, cex = 0.62)
-    height <- max(0.035, length(wrapped) * 0.019 + 0.012)
+    wrapped <- ppsv_pdf_wrap_text(ppsv_pdf_scalar(text), width = 0.87, cex = 0.72)
+    height <- max(0.035, length(wrapped) * 0.020 + 0.012)
     ensure_space(height)
     graphics::text(
       0.065, y, paste(wrapped, collapse = "\n"),
-      adj = c(0, 1), cex = 0.62, col = muted
+      adj = c(0, 1), cex = 0.72, col = muted
     )
     y <<- y - height
   }
@@ -260,61 +332,49 @@ ppsv_write_request_pdf <- function(request, details = list(), status_history = d
   code <- ppsv_pdf_first(request, c("request_code", "code"), "PPSV request")
   kind <- tolower(ppsv_pdf_value(request, "request_kind", "service"))
   status <- ppsv_pdf_first(request, c("current_status", "status"), "Submitted")
-  graphics::text(0.055, y, code, adj = c(0, 1), cex = 1.55, font = 2, col = navy)
-  graphics::rect(0.74, y - 0.035, 0.945, y + 0.005, col = teal, border = NA)
-  graphics::text(0.8425, y - 0.015, status, cex = 0.70, font = 2, col = "white")
-  y <- y - 0.065
+  graphics::text(0.055, y, code, adj = c(0, 1), cex = 1.38, font = 2, col = navy)
+  y <- y - 0.052
   summary_title <- if (identical(kind, "inquiry")) {
-    "General inquiry / consultation"
+    ppsv_pdf_first(details, c("subject", "inquiry_subject"), "General inquiry / consultation")
   } else {
     ppsv_pdf_first(module, c("name"), ppsv_pdf_first(request, c("service_module_name", "service_module_slug"), "PPSV service request"))
   }
-  graphics::text(0.055, y, summary_title, adj = c(0, 1), cex = 0.93, font = 2, col = teal)
-  y <- y - 0.045
+  subtitle <- paste0(if (identical(kind, "inquiry")) "Inquiry: " else "Service: ", summary_title)
+  graphics::text(0.055, y, subtitle, adj = c(0, 1), cex = 0.92, font = 2, col = teal)
+  y <- y - 0.054
 
-  section("Request overview")
-  field("Request type", if (identical(kind, "inquiry")) "General inquiry / consultation" else "Service request")
-  field("Owner", ppsv_pdf_value(request, "owner_username"), show_blank = TRUE)
-  field("Assigned to", ppsv_pdf_value(request, "assignee_username"), show_blank = TRUE)
-  field("Created", ppsv_pdf_value(request, "created_at"), show_blank = TRUE)
-  field("Last updated", ppsv_pdf_value(request, "updated_at"))
-
+  section("Contact information")
+  contact_fields <- list(
+    pdf_cell("Project ID", code, TRUE),
+    pdf_cell("Status", status, TRUE),
+    pdf_cell("Request type", if (identical(kind, "inquiry")) "General inquiry / consultation" else "Service request", TRUE),
+    pdf_cell("Owner", ppsv_pdf_value(request, "owner_username"), TRUE),
+    pdf_cell("Technician", ppsv_pdf_value(request, "assignee_username"), TRUE),
+    pdf_cell("Created", ppsv_pdf_value(request, "created_at"), TRUE),
+    pdf_cell("Last updated", ppsv_pdf_value(request, "updated_at"), TRUE),
+    pdf_cell("Name", ppsv_pdf_first(request, c("contact_name", "submitter_name")), TRUE),
+    pdf_cell("E-mail", ppsv_pdf_first(request, c("contact_email", "submitter_email")), TRUE),
+    pdf_cell("Research group", ppsv_pdf_value(request, "research_group"), TRUE),
+    pdf_cell("Phone", ppsv_pdf_value(request, "phone"), TRUE)
+  )
   if (!identical(kind, "inquiry")) {
-    section("Service module")
-    field("Service", ppsv_pdf_first(module, c("name"), summary_title), show_blank = TRUE)
-    field("Description", ppsv_pdf_value(module, "description"))
-    field("Reference", ppsv_pdf_value(module, "url"))
+    contact_fields <- c(contact_fields, list(pdf_cell("Billing code", ppsv_pdf_value(request, "billing_code"), TRUE)))
   }
-
-  section("Contact snapshot", "Captured with the request; LDAP verification is recorded separately.")
-  for (name in c("contact_name", "contact_email", "research_group", "phone")) {
-    value <- ppsv_pdf_first(request, c(name, switch(
-      name,
-      contact_name = "submitter_name",
-      contact_email = "submitter_email",
-      name
-    )))
-    field(ppsv_pdf_label(name), value, show_blank = TRUE)
-  }
-  name_verified <- ppsv_pdf_value(request, "contact_name_verified")
-  if (nzchar(name_verified)) {
-    field("LDAP name verified", if (name_verified %in% c("1", "TRUE", "true")) "Yes" else "No")
-  }
-  email_verified <- ppsv_pdf_value(request, "contact_email_verified")
-  if (nzchar(email_verified)) {
-    field("LDAP email verified", if (email_verified %in% c("1", "TRUE", "true")) "Yes" else "No")
-  }
+  paired_fields(contact_fields)
 
   if (identical(kind, "inquiry")) {
     section("Inquiry")
     related <- ppsv_pdf_first(module, c("name"), ppsv_pdf_first(details, c("related_service_name", "related_service_module_slug")))
-    field("Related service", related, show_blank = TRUE)
-    field("Subject", ppsv_pdf_first(details, c("subject", "inquiry_subject"), ppsv_pdf_value(request, "inquiry_subject")), show_blank = TRUE)
-    field("Message", ppsv_pdf_first(details, c("message", "inquiry_message"), ppsv_pdf_value(request, "inquiry_message")), show_blank = TRUE)
+    paired_fields(list(
+      pdf_cell("Related service", related, TRUE),
+      pdf_cell("Subject", ppsv_pdf_first(details, c("subject", "inquiry_subject"), ppsv_pdf_value(request, "inquiry_subject")), TRUE),
+      pdf_cell("Message", ppsv_pdf_first(details, c("message", "inquiry_message"), ppsv_pdf_value(request, "inquiry_message")), TRUE),
+      pdf_cell("Reference", ppsv_pdf_value(module, "url"))
+    ))
   } else {
     section("Scientific request")
     service_fields <- c(
-      "billing_code", "protein_name", "uniprot_id", "source_organism",
+      "protein_name", "uniprot_id", "source_organism",
       "expression_construct", "tags", "expression_host", "antibiotic_resistance",
       "storage_buffer", "references_previous_experiments", "amount_required_mg",
       "final_concentration_mg_ml", "delivery_state", "aliquot_size",
@@ -322,29 +382,16 @@ ppsv_write_request_pdf <- function(request, details = list(), status_history = d
       "sequence_uncleaved", "sequence_cleaved", "purification_strategy",
       "tag_removal_required", "localisation"
     )
+    scientific_fields <- list()
     for (name in service_fields) {
       value <- ppsv_pdf_value(details, name, ppsv_pdf_value(request, name))
       if (identical(name, "tag_removal_required") && nzchar(value)) {
         value <- switch(value, `1` = "Yes", `0` = "No", value)
       }
-      field(ppsv_pdf_label(name), value)
+      scientific_fields[[length(scientific_fields) + 1L]] <- pdf_cell(ppsv_pdf_label(name), value)
     }
-  }
-
-  section("Status history")
-  if (!nrow(status_history)) {
-    note("No status history recorded.")
-  } else {
-    for (index in seq_len(nrow(status_history))) {
-      row <- status_history[index, , drop = FALSE]
-      event_status <- ppsv_pdf_first(row, c("new_status", "status"), "Status updated")
-      event_time <- ppsv_pdf_first(row, c("changed_at", "created_at"))
-      actor <- ppsv_pdf_first(row, c("changed_by", "actor_username", "actor"))
-      heading <- paste(Filter(nzchar, c(event_time, event_status, if (nzchar(actor)) paste("by", actor) else "")), collapse = "  |  ")
-      field("Event", heading, show_blank = TRUE)
-      event_note <- ppsv_pdf_value(row, "note")
-      if (nzchar(event_note)) field("Note", event_note)
-    }
+    scientific_fields[[length(scientific_fields) + 1L]] <- pdf_cell("Reference", ppsv_pdf_value(module, "url"))
+    paired_fields(scientific_fields)
   }
 
   section("File manifest")

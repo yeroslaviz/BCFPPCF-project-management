@@ -268,6 +268,26 @@ testthat::test_that("manually entered contact identity remains marked unverified
   testthat::expect_equal(request$contact_email_verified, 0L)
 })
 
+testthat::test_that("every request creates a named pool folder and tracked submission report", {
+  ctx <- ppsv_test_context()
+  owner <- ppsv_test_user(ctx, "alice")
+  request <- create_request(ppsv_valid_inquiry_payload(), user = owner, ctx = ctx)
+  project_dir <- file.path(ctx$config$pool_root, "PPSV000001_alice")
+
+  testthat::expect_true(dir.exists(project_dir))
+  testthat::expect_true(all(dir.exists(file.path(
+    project_dir, c("inputs", "results", "reports")
+  ))))
+  report <- ppsv_db_query(
+    ctx,
+    "SELECT * FROM request_files WHERE request_id=? AND category='reports'",
+    list(request$id)
+  )
+  testthat::expect_equal(report$stored_name, "PPSV000001_alice_Request_report.pdf")
+  testthat::expect_true(ppsv_path_is_within(report$absolute_path, project_dir))
+  testthat::expect_equal(rawToChar(readBin(report$absolute_path, "raw", n = 4L)), "%PDF")
+})
+
 testthat::test_that("failed messages retain exact retry timing and admin retry is enforced", {
   ctx <- ppsv_test_context("service_reply_to", direct_ack = FALSE)
   user <- ppsv_test_user(ctx, "alice")
@@ -292,13 +312,14 @@ testthat::test_that("storage sanitizes names, verifies checksums, and falls back
   upload <- ppsv_test_upload(root, "../../unsafe α?.txt", "hello")
   request <- create_request(ppsv_valid_inquiry_payload(), uploads = upload, user = user, ctx = ctx)
   testthat::expect_equal(request$storage_state, "fallback")
-  testthat::expect_equal(nrow(request$files), 1L)
-  testthat::expect_false(grepl("/|\\\\|\\.\\.", request$files$original_name))
-  path <- download_file(request$request_code, request$files$id, user = user, ctx = ctx)
+  testthat::expect_equal(nrow(request$files), 2L)
+  input_file <- request$files[request$files$category == "inputs", , drop = FALSE]
+  testthat::expect_false(grepl("/|\\\\|\\.\\.", input_file$original_name))
+  path <- download_file(request$request_code, input_file$id, user = user, ctx = ctx)
   testthat::expect_true(file.exists(path))
   writeLines("tampered", path)
   testthat::expect_error(
-    download_file(request$request_code, request$files$id, user = user, ctx = ctx),
+    download_file(request$request_code, input_file$id, user = user, ctx = ctx),
     "checksum verification failed"
   )
 })
@@ -316,7 +337,7 @@ testthat::test_that("an unverified pool mount point falls back instead of using 
     ctx = ctx
   )
   testthat::expect_equal(request$storage_state, "fallback")
-  testthat::expect_equal(request$files$storage_location, "fallback")
+  testthat::expect_true(all(request$files$storage_location == "fallback"))
   stored_path <- ppsv_db_query(
     ctx,
     "SELECT absolute_path FROM request_files WHERE request_id=?",
@@ -338,11 +359,12 @@ testthat::test_that("downloads fail closed when the configured pool identity cha
     user = user,
     ctx = ctx
   )
-  testthat::expect_equal(request$files$storage_location, "pool")
+  input_file <- request$files[request$files$category == "inputs", , drop = FALSE]
+  testthat::expect_equal(input_file$storage_location, "pool")
   ctx$config$allow_local_pool <- FALSE
   ctx$config$pool_expected_source <- "different-reviewed-source"
   testthat::expect_error(
-    download_file(request$request_code, request$files$id, user = user, ctx = ctx),
+    download_file(request$request_code, input_file$id, user = user, ctx = ctx),
     "outside its configured storage root",
     class = "ppsv_storage_error"
   )
@@ -378,13 +400,13 @@ testthat::test_that("storage rejects source and destination symlinks and enforce
     ),
     "request limit"
   )
-  testthat::expect_equal(nrow(list_files(request$request_code, user, ctx = ctx)), 1L)
+  testthat::expect_equal(nrow(list_files(request$request_code, user, ctx = ctx)), 2L)
 
   symlink_ctx <- ppsv_test_context()
   symlink_user <- ppsv_test_user(symlink_ctx, "bob")
   outside <- file.path(attr(symlink_ctx, "test_root"), "outside")
   dir.create(outside)
-  file.symlink(outside, file.path(symlink_ctx$config$pool_root, "PPSV000001"))
+  file.symlink(outside, file.path(symlink_ctx$config$pool_root, "PPSV000001_bob"))
   fallback_request <- create_request(
     ppsv_valid_inquiry_payload(),
     uploads = ppsv_test_upload(attr(symlink_ctx, "test_root"), "safe.txt", "data"),
@@ -456,15 +478,16 @@ testthat::test_that("downloads reject a stored file replaced by an in-root symbo
   )
   stored <- ppsv_db_query(
     ctx,
-    "SELECT absolute_path FROM request_files WHERE request_id=?",
+    "SELECT absolute_path FROM request_files WHERE request_id=? AND category='inputs'",
     list(request$id)
   )$absolute_path[[1L]]
   alternate <- file.path(dirname(stored), "untracked-same-content")
   testthat::expect_true(file.copy(stored, alternate, overwrite = FALSE))
   unlink(stored)
   testthat::expect_true(file.symlink(alternate, stored))
+  input_id <- request$files$id[request$files$category == "inputs"]
   testthat::expect_error(
-    download_file(request$request_code, request$files$id, user = user, ctx = ctx),
+    download_file(request$request_code, input_id, user = user, ctx = ctx),
     "outside its configured storage root",
     class = "ppsv_storage_error"
   )
@@ -497,10 +520,16 @@ testthat::test_that("file-bearing submissions roll back when both storage roots 
     1L
   )
 
-  # Storage availability must not block a submission that has no files.
-  created <- create_request(ppsv_valid_inquiry_payload(), user = user, ctx = ctx)
-  testthat::expect_equal(created$request_code, "PPSV000001")
-  testthat::expect_equal(created$storage_state, "none")
+  # Every submission requires storage for its automatically generated report.
+  testthat::expect_error(
+    create_request(ppsv_valid_inquiry_payload(), user = user, ctx = ctx),
+    "Neither the PPSV pool nor fallback upload storage is writable",
+    class = "ppsv_storage_error"
+  )
+  testthat::expect_equal(
+    ppsv_db_query(ctx, "SELECT next_value FROM sequence_counters WHERE name='request'")$next_value,
+    1L
+  )
 })
 
 testthat::test_that("storage write checks create and remove a disposable directory", {
@@ -535,7 +564,7 @@ testthat::test_that("fallback reconciliation is checksum-safe and preserves sour
   )
   file_row <- ppsv_db_query(
     ctx,
-    "SELECT id,stored_name,absolute_path,sha256 FROM request_files WHERE request_id=?",
+    "SELECT id,stored_name,absolute_path,sha256 FROM request_files WHERE request_id=? AND category='inputs'",
     params = list(request$id)
   )
   fallback_source <- file_row$absolute_path[[1L]]
@@ -549,11 +578,13 @@ testthat::test_that("fallback reconciliation is checksum-safe and preserves sour
   target_dir <- ppsv_prepare_storage_directory(
     ctx$config$pool_root,
     request$request_code,
+    request$owner_username,
     "inputs"
   )
   destination <- file.path(target_dir, file_row$stored_name[[1L]])
   writeLines("pre-existing wrong bytes", destination)
-  testthat::expect_equal(ppsv_reconcile_storage(ctx), 0L)
+  # The report can reconcile even though the deliberately conflicting input cannot.
+  testthat::expect_equal(ppsv_reconcile_storage(ctx), 1L)
   unchanged <- ppsv_db_query(ctx, "SELECT storage_location FROM request_files WHERE id=?", list(file_row$id))
   testthat::expect_equal(unchanged$storage_location, "fallback")
   testthat::expect_equal(readLines(destination), "pre-existing wrong bytes")
@@ -587,7 +618,7 @@ testthat::test_that("stored files and directories use private modes", {
   )
   stored <- ppsv_db_query(
     ctx,
-    "SELECT absolute_path FROM request_files WHERE request_id=?",
+    "SELECT absolute_path FROM request_files WHERE request_id=? AND category='inputs'",
     list(request$id)
   )$absolute_path[[1L]]
   testthat::expect_equal(as.character(file.info(stored)$mode), "660")

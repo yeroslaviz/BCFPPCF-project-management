@@ -210,14 +210,21 @@ required_label <- function(text) {
   tags$span(text, tags$span(" *", class = "required-mark", `aria-hidden` = "true"))
 }
 
-text_control <- function(id, label, value = "", required = FALSE, placeholder = NULL, help = NULL) {
+text_control <- function(id, label, value = "", required = FALSE, placeholder = NULL,
+                         help = NULL, max_length = NULL) {
+  control <- textInput(
+    id,
+    if (required) required_label(label) else label,
+    value = scalar_text(value),
+    placeholder = placeholder
+  )
+  if (!is.null(max_length)) {
+    control <- htmltools::tagQuery(control)$find("input")$addAttrs(
+      maxlength = as.character(as.integer(max_length))
+    )$allTags()
+  }
   tagList(
-    textInput(
-      id,
-      if (required) required_label(label) else label,
-      value = scalar_text(value),
-      placeholder = placeholder
-    ),
+    control,
     if (!is.null(help)) tags$p(help, class = "field-help")
   )
 }
@@ -464,7 +471,11 @@ inquiry_fields_ui <- function(prefix = "", values = list()) {
       choices = c("Not sure / no specific service" = "", module_choices),
       selected = field_value(values, "related_service_module_slug")
     ),
-    text_control(paste0(prefix, "inquiry_subject"), "Subject", field_value(values, "inquiry_subject"), required = TRUE),
+    text_control(
+      paste0(prefix, "inquiry_subject"), "Subject",
+      field_value(values, "inquiry_subject"), required = TRUE,
+      help = "Maximum 50 characters.", max_length = PPSV_INQUIRY_SUBJECT_MAX_CHARS
+    ),
     area_control(
       paste0(prefix, "inquiry_message"),
       "Question or consultation request",
@@ -522,9 +533,26 @@ nav_link <- function(id, label, icon_name, active = FALSE) {
   )
 }
 
+status_color <- function(status) {
+  colors <- c(
+    "Submitted" = "#D73027",
+    "Under review" = "#F46D43",
+    "Accepted" = "#FDAE61",
+    "In progress" = "#FEE08B",
+    "Awaiting requester input" = "#D9D9D9",
+    "Completed" = "#91CF60",
+    "Closed" = "#1A9850"
+  )
+  unname(colors[[trim_scalar(status)]] %||% "#E9ECEF")
+}
+
 status_badge <- function(status) {
   key <- gsub("[^a-z]+", "-", tolower(trim_scalar(status)))
-  tags$span(trim_scalar(status, "Unknown"), class = paste("status-badge", paste0("status-", key)))
+  tags$span(
+    trim_scalar(status, "Unknown"),
+    class = paste("status-badge", paste0("status-", key)),
+    style = paste0("background-color:", status_color(status), ";")
+  )
 }
 
 empty_state <- function(icon_name, title, message, action = NULL) {
@@ -942,18 +970,63 @@ server <- function(input, output, session) {
     metric_card(waiting, "Awaiting your input", "comment-dots", "amber")
   })
 
-  request_table_view <- function(data) {
+  request_table_view <- function(data, badges = FALSE) {
     if (!is.data.frame(data) || nrow(data) == 0L) return(data.frame())
-    preferred <- c(
-      "request_code", "code", "request_kind", "service_module_name", "service_name",
-      "protein_name", "inquiry_subject", "status", "current_status", "assignee_name",
-      "owner_name", "created_at", "updated_at"
+    values <- function(name) {
+      if (!name %in% names(data)) return(rep("", nrow(data)))
+      result <- as.character(data[[name]])
+      result[is.na(result)] <- ""
+      trimws(result)
+    }
+    prefer <- function(primary, fallback) {
+      result <- primary
+      missing <- !nzchar(result)
+      result[missing] <- fallback[missing]
+      result
+    }
+    project_id <- prefer(values("request_code"), values("code"))
+    owner_username <- values("owner_username")
+    owner_name <- prefer(values("owner_name"), prefer(values("contact_name"), owner_username))
+    customer <- ifelse(
+      nzchar(owner_username), paste0(owner_name, " (", owner_username, ")"), owner_name
     )
-    columns <- unique(preferred[preferred %in% names(data)])
-    if (length(columns) == 0L) columns <- head(names(data), 8L)
-    view <- data[, columns, drop = FALSE]
-    names(view) <- gsub("_", " ", tools::toTitleCase(names(view)))
-    view
+    kind <- values("request_kind")
+    service_name <- prefer(values("service_module_name"), values("service_name"))
+    service_name[!nzchar(service_name)] <- "Service request"
+    inquiry_subject <- values("inquiry_subject")
+    inquiry_subject[!nzchar(inquiry_subject)] <- "General inquiry / consultation"
+    service <- ifelse(kind == "inquiry", inquiry_subject, service_name)
+    status <- prefer(values("current_status"), values("status"))
+    status[!nzchar(status)] <- "Unknown"
+    assignee_username <- values("assignee_username")
+    assignee_name <- prefer(values("assignee_name"), assignee_username)
+    technician <- ifelse(
+      nzchar(assignee_username),
+      ifelse(
+        nzchar(assignee_name) & assignee_name != assignee_username,
+        paste0(assignee_name, " (", assignee_username, ")"),
+        assignee_username
+      ),
+      "Unassigned"
+    )
+    if (isTRUE(badges)) {
+      project_id <- htmltools::htmlEscape(project_id)
+      customer <- htmltools::htmlEscape(customer)
+      service <- htmltools::htmlEscape(service)
+      technician <- htmltools::htmlEscape(technician)
+      status <- vapply(status, function(value) {
+        htmltools::doRenderTags(status_badge(value))
+      }, character(1L))
+    }
+    data.frame(
+      "Project ID" = project_id,
+      "Customer" = customer,
+      "Service" = service,
+      "Status" = status,
+      "Technician" = technician,
+      check.names = FALSE,
+      stringsAsFactors = FALSE
+    )
   }
 
   output$requests_content <- renderUI({
@@ -975,10 +1048,11 @@ server <- function(input, output, session) {
   if (requireNamespace("DT", quietly = TRUE)) {
     output$requests_table <- DT::renderDT({
       DT::datatable(
-        request_table_view(requests_data()),
+        request_table_view(requests_data(), badges = TRUE),
         rownames = FALSE,
         selection = "single",
         filter = "top",
+        escape = FALSE,
         options = list(pageLength = 10, autoWidth = TRUE, dom = "tip")
       )
     })
@@ -1140,6 +1214,13 @@ server <- function(input, output, session) {
     if (length(missing) > 0L) {
       stop(sprintf("Complete all required fields: %s.", paste(gsub("_", " ", missing), collapse = ", ")), call. = FALSE)
     }
+    if (identical(kind, "inquiry") &&
+        nchar(trim_scalar(payload$inquiry_subject), type = "chars") > PPSV_INQUIRY_SUBJECT_MAX_CHARS) {
+      stop(sprintf(
+        "Inquiry subject must be %d characters or shorter.",
+        PPSV_INQUIRY_SUBJECT_MAX_CHARS
+      ), call. = FALSE)
+    }
     if (kind == "service") {
       for (key in c("amount_required_mg", "final_concentration_mg_ml")) {
         value <- suppressWarnings(as.numeric(payload[[key]]))
@@ -1197,7 +1278,7 @@ server <- function(input, output, session) {
       tags$div(
         class = "detail-grid",
         tags$section(class = "content-card", tags$div(class = "card-heading", tags$div(tags$h2("Status history"), tags$p("A complete audit trail of progress updates."))), tableOutput("status_history_table")),
-        tags$section(class = "content-card", tags$div(class = "card-heading", tags$div(tags$h2("Files"), tags$p("Inputs and results associated with this request."))), uiOutput("file_controls"), tableOutput("files_table"))
+        tags$section(class = "content-card", tags$div(class = "card-heading", tags$div(tags$h2("Files"), tags$p("Inputs, results, and reports associated with this request."))), uiOutput("file_controls"), tableOutput("files_table"))
       ),
       uiOutput("staff_controls"),
         tags$section(class = "content-card", tags$div(class = "card-heading", tags$div(tags$h2("Mail delivery"), tags$p("Submission, acknowledgement, and project acceptance attempts are recorded here."))), uiOutput("mail_controls"), tags$div(class = "mail-table-scroll", tableOutput("request_mail_table")))
@@ -1246,12 +1327,14 @@ server <- function(input, output, session) {
     if (kind == "service") keys <- c("service_module_name", keys)
     rows <- lapply(keys, function(key) {
       value <- field_value(detail, key)
+      if (!nzchar(trimws(value))) return(NULL)
       if (identical(key, "tag_removal_required") && nzchar(value)) {
         value <- switch(tolower(value), `1` = "Yes", `true` = "Yes", `0` = "No", `false` = "No", value)
       }
-      if (!nzchar(trimws(value))) value <- "—"
       data.frame(Field = unname(display_labels[[key]] %||% gsub("_", " ", key)), Value = value, stringsAsFactors = FALSE)
     })
+    rows <- Filter(Negate(is.null), rows)
+    if (!length(rows)) return(data.frame(Field = character(), Value = character()))
     do.call(rbind, rows)
   }
 
@@ -1380,7 +1463,7 @@ server <- function(input, output, session) {
   output$files_table <- renderTable({
     files <- files_data()
     if (nrow(files) == 0L) return(data.frame(Message = "No files attached."))
-    keep <- intersect(c("original_name", "category", "size_bytes", "sha256", "storage_location", "created_at", "uploaded_by", "archived_at"), names(files))
+    keep <- intersect(c("original_name", "category", "size_bytes", "storage_location", "created_at", "uploaded_by", "archived_at"), names(files))
     files[, keep, drop = FALSE]
   }, striped = TRUE, hover = TRUE, na = "—")
 
@@ -1558,7 +1641,7 @@ server <- function(input, output, session) {
           value = backend_call("ppsv_format_acceptance", request = record_list(detail)),
           width = "100%", rows = 12
         ),
-        tags$p("The PDF report will be saved with the project's result files and attached to this email."),
+        tags$p("The PDF report will be saved in the project's reports folder and attached to this email."),
         easyClose = FALSE,
         footer = tagList(
           modalButton("Cancel"),

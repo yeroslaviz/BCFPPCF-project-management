@@ -33,6 +33,11 @@ testthat::test_that("staff review and queue acceptance with a PDF while requeste
     selected_request_id(request$request_code)
     refresh_detail()
     session$flushReact()
+    overview <- output$request_overview$html
+    testthat::expect_match(overview, "Protein name", fixed = TRUE)
+    testthat::expect_false(grepl("Size uncleaved (Da)", overview, fixed = TRUE))
+    testthat::expect_false(grepl("Size cleaved (Da)", overview, fixed = TRUE))
+    testthat::expect_false(grepl("Sequence (cleaved)", overview, fixed = TRUE))
     controls <- output$staff_controls$html
     testthat::expect_match(controls, "Accept and send confirmation", fixed = TRUE)
     testthat::expect_match(controls, "Status updates alone do not send email.", fixed = TRUE)
@@ -40,7 +45,7 @@ testthat::test_that("staff review and queue acceptance with a PDF while requeste
     session$flushReact()
     testthat::expect_match(captured_modal, "alice@ldap.example.org", fixed = TRUE)
     testthat::expect_match(captured_modal, "verified LDAP email", fixed = TRUE)
-    testthat::expect_match(captured_modal, "result files", fixed = TRUE)
+    testthat::expect_match(captured_modal, "reports folder", fixed = TRUE)
     testthat::expect_match(captured_modal, "A PDF report containing your project details is attached.", fixed = TRUE)
     testthat::expect_equal(acceptance_review()$recipient, "alice@ldap.example.org")
 
@@ -50,6 +55,14 @@ testthat::test_that("staff review and queue acceptance with a PDF while requeste
     testthat::expect_equal(saved$current_status, "Accepted")
     testthat::expect_equal(sum(saved$mail$message_kind == "acceptance"), 1L)
     testthat::expect_true(any(saved$files$original_name == paste0(request$request_code, "-acceptance.pdf")))
+    files_table <- output$files_table
+    testthat::expect_match(files_table, paste0(request$request_code, "-acceptance.pdf"), fixed = TRUE)
+    testthat::expect_false(grepl("sha256", files_table, ignore.case = TRUE))
+    testthat::expect_false(any(vapply(
+      saved$files$sha256,
+      function(checksum) grepl(checksum, files_table, fixed = TRUE),
+      logical(1L)
+    )))
     acceptance <- ppsv_db_query(ctx, "SELECT recipient,body FROM mail_outbox WHERE message_kind='acceptance'")
     testthat::expect_equal(acceptance$recipient, "alice@ldap.example.org")
     testthat::expect_equal(acceptance$body, "Dear Alice,\n\nWe have accepted your project.")
@@ -65,6 +78,15 @@ testthat::test_that("staff review and queue acceptance with a PDF while requeste
     session$flushReact()
     testthat::expect_true(is.null(output$staff_controls) || !nzchar(output$staff_controls$html %||% ""))
   })
+})
+
+testthat::test_that("primary action buttons keep a visible label before hover", {
+  css <- paste(
+    readLines(file.path(PPSV_TEST_REPO, "ppsvf-app", "styles.css"), warn = FALSE),
+    collapse = "\n"
+  )
+  testthat::expect_match(css, "color: #fff !important;", fixed = TRUE)
+  testthat::expect_match(css, "-webkit-text-fill-color: #fff;", fixed = TRUE)
 })
 
 testthat::test_that("acceptance review keeps the reviewed recipient if LDAP changes", {

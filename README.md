@@ -19,9 +19,11 @@ inquiries. It includes:
 - LDAP research-group matching and PI-based billing codes from `budget_holders.csv`;
 - request ownership, staff assignment, seven-state status history, and soft
   archive;
-- input and result files stored outside the web root with SHA-256 checksums;
-- PPSV PDF summaries without prices, costs, or invoice data;
-- staff-reviewed acceptance emails with a PDF report saved among project results
+- `REQUESTCODE_USERNAME` pool folders containing checksum-tracked input, result,
+  and report files;
+- compact PPSV PDF summaries generated at submission without prices, costs,
+  status history, or invoice data;
+- staff-reviewed acceptance emails with a PDF report saved among project reports
   and attached for the requester;
 - a durable ticket-mail outbox with recorded delivery attempts;
 - weekly local database/fallback backups and change-only operator health alerts; and

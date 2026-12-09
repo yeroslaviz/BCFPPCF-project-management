@@ -64,18 +64,18 @@ Accepted through the ordinary status control does not send mail.
 The review dialog shows the requester's current verified LDAP email and an
 editable confirmation message. Confirming sets the status to Accepted and
 queues a separate acceptance email with a PDF report attached. The report
-captures the contact and scientific/inquiry data, Accepted status and history,
-and active file manifest at acceptance time. It is saved as a result file in:
+captures the contact and scientific/inquiry data, Accepted status, and active
+file manifest at acceptance time. It is saved as a report file in:
 
 ```text
-/fs/pool/pool-ppsvf-projects/PPSV000001/results/<generated-name>.pdf
+/fs/pool/pool-ppsvf-projects/PPSV000001_alice/reports/<generated-name>.pdf
 ```
 
 The user-facing download and attachment name is
 `PPSV000001-acceptance.pdf`. The stored report uses the normal checksum,
 permissions, cumulative storage limit, fallback, reconciliation, and authorized
 download mechanisms. When the pool is unavailable, it is saved in the
-corresponding fallback results directory instead. A report-generation,
+corresponding fallback reports directory instead. A report-generation,
 storage, or queueing failure rolls back the acceptance and removes any staged
 report. Archived files are excluded from the shared report.
 
@@ -165,13 +165,22 @@ actually `sent`.
 
 ## Storage layout
 
-Files are outside the web root. For request `PPSV000001`, the primary layout is:
+Files are outside the web root. Every submission creates a project directory
+named `REQUESTCODE_USERNAME`. For request `PPSV000001` submitted by `alice`,
+the primary layout is:
 
 ```text
-/fs/pool/pool-ppsvf-projects/PPSV000001/
+/fs/pool/pool-ppsvf-projects/PPSV000001_alice/
 ├── inputs/
-└── results/
+├── results/
+└── reports/
+    └── PPSV000001_alice_Request_report.pdf
 ```
+
+The request report is generated as part of the same submission transaction and
+tracked with a checksum in the database. A report or storage failure rolls the
+submission back rather than leaving a request without its project folder and
+report.
 
 The application treats this pool as available only when `findmnt` reports the
 exact operator-reviewed `PPSV_POOL_EXPECTED_SOURCE`. If the mount disappears
@@ -182,13 +191,14 @@ production.
 
 Requesters may add input files to their own non-closed requests. Staff may add
 inputs and results. The application preserves the sanitized original filename
-as metadata, but stores content under a generated name with size, MIME type,
-uploader, location, and SHA-256 checksum.
+as metadata, but stores uploaded content under a generated name with size, MIME
+type, uploader, location, and SHA-256 checksum. Generated request reports use a
+predictable facility-facing filename in the `reports` directory.
 
-The configured limit, normally 75 MB, applies cumulatively to active files in a
-request. Optional request-submission files are rejected if neither the primary
-pool nor fallback is writable; they are never silently discarded. A request
-without files can still be saved with storage state `none`.
+The configured limit, normally 75 MB, applies cumulatively to active user/staff
+uploads in `inputs` and `results`; generated reports are tracked separately.
+Submissions are rejected if neither the primary pool nor fallback is writable,
+because every request must retain its generated report.
 
 Path traversal and symbolic links are rejected. Application-created directories
 use mode `2770` and stored files `0660`. A separate facility permissions script
@@ -200,7 +210,7 @@ Never change these paths to `0777` or `0666`.
 When the pool is unavailable or unsafe, the application stores new files under:
 
 ```text
-/srv/ppsv-app-data/uploads_pending_pool/PPSV000001/{inputs,results}
+/srv/ppsv-app-data/uploads_pending_pool/PPSV000001_alice/{inputs,results,reports}
 ```
 
 The request is visibly flagged with fallback storage state. The fallback is
