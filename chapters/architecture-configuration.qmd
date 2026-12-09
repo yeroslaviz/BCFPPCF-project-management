@@ -183,7 +183,14 @@ The top-level data directory is root-owned and group-read-only (`0750`), and
 the R dependency cache is app-owned with mode `0700`.
 
 Pool and fallback request directories use mode `2770`; stored files use
-`0660`. Provisioning does not change ownership, mode, or ACLs on the facility
-pool root. It tests actual directory creation as the service user; facility
-permissions are managed separately. Do not use `0777`, `0666`, or make the
-application user a privileged login account.
+`0660`. On the primary pool, the application also gives the request owner's
+resolved LDAP/NSS account `rwx` on the project and category directories and
+`rw` on files. Default ACLs propagate that owner access to later files while
+the owning group remains `b_profa` for facility staff.
+
+Provisioning does not change ownership, mode, or ACLs on the facility pool
+root. That root must separately permit project owners to traverse to their
+named directories; the deployment ACL probe verifies this with the configured
+administrator account. Facility root permissions remain storage-owner policy.
+Do not use `0777`, `0666`, or make the application user a privileged login
+account.

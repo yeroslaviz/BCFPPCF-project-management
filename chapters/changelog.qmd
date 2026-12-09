@@ -48,6 +48,9 @@ ticket auto-reply/requester test, and an off-host recovery/pool snapshot policy.
   Server's login-style user switch, and made deployment verification exercise
   that clean-worker environment. Simplified the Files table to File, Type,
   Storage, Created, and Uploaded by.
+- Added named and inheritable POSIX ACLs so each request owner can access their
+  own pool project while `b_profa` retains staff access. Reconciliation repairs
+  existing projects, and deployment now exercises owner read/write access.
 
 ### 2026-10-19
 

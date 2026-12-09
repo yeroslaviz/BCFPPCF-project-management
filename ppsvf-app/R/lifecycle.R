@@ -172,6 +172,10 @@ create_request <- function(payload, uploads = NULL, user, ctx = ppsv_default_con
     ppsv_prepare_project_directories(
       project_root, code, db_user$username
     )
+    if (identical(report_records$storage_location[[1L]], "pool") &&
+        !isTRUE(ctx$config$allow_local_pool %||% FALSE)) {
+      ppsv_apply_project_owner_acl(project_root, code, db_user$username)
+    }
     all_records <- rbind(input_records, report_records)
     storage_state <- if (any(all_records$storage_location == "fallback")) "fallback" else "pool"
     DBI::dbExecute(

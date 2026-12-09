@@ -288,6 +288,24 @@ testthat::test_that("every request creates a named pool folder and tracked submi
   testthat::expect_equal(rawToChar(readBin(report$absolute_path, "raw", n = 4L)), "%PDF")
 })
 
+testthat::test_that("project-owner ACLs grant inherited directory and file access", {
+  testthat::expect_equal(
+    ppsv_owner_acl_entries("Alice", directory = TRUE),
+    c(
+      "u:alice:rwx", "m::rwx", "d:u::rwx", "d:u:alice:rwx",
+      "d:g::rwx", "d:m::rwx", "d:o::---"
+    )
+  )
+  testthat::expect_equal(
+    ppsv_owner_acl_entries("Alice", directory = FALSE),
+    c("u:alice:rw-", "m::rw-")
+  )
+  testthat::expect_error(
+    ppsv_owner_acl_entries("unsafe:user", directory = TRUE),
+    class = "ppsv_authentication_error"
+  )
+})
+
 testthat::test_that("failed messages retain exact retry timing and admin retry is enforced", {
   ctx <- ppsv_test_context("service_reply_to", direct_ack = FALSE)
   user <- ppsv_test_user(ctx, "alice")

@@ -206,8 +206,9 @@ sudo -u ppsvf-shiny-user rmdir "$probe"
 ```
 
 - [ ] Service user writes primary pool and fallback; PPSV-created
-  directories/files are `2770`/`0660`. Verify the separate facility
-  permissions script's ACLs after that script runs.
+  directories/files are `2770`/`0660`. The project owner's NSS account can
+  traverse the pool root, has `rwx` on its project/category directories and
+  `rw` on its files, and another ordinary user cannot access that project.
 - [ ] A request appears at `PPSVnnnnnn/{inputs,results}` and the database keeps
   generated name, original name, size, uploader, location, and SHA-256.
 - [ ] Traversal names, symlinks, and unauthorized direct IDs are rejected.

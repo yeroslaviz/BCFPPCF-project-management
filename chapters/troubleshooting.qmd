@@ -203,6 +203,23 @@ sudo journalctl -u ppsv-pool-reconcile.service -n 150 --no-pager
 Reconciliation deliberately leaves source copies. Investigate checksum or
 destination conflicts individually instead of overwriting them.
 
+## Project owner cannot access the pool folder
+
+Inspect the root traversal policy and the named/default ACLs on the project:
+
+```bash
+sudo getfacl /fs/pool/pool-ppsvf-projects
+sudo getfacl /fs/pool/pool-ppsvf-projects/PPSV000004_yeroslaviz
+sudo -u yeroslaviz test -r \
+  /fs/pool/pool-ppsvf-projects/PPSV000004_yeroslaviz/reports/PPSV000004_yeroslaviz_submission.pdf
+```
+
+After deploying the ACL-aware release, run `ppsv-pool-reconcile.service` once
+to repair named/default ACLs on all tracked pool projects. If the project ACL
+is correct but the user still cannot traverse the pool root, ask the facility
+storage owner to provide the reviewed root traversal policy. Do not make the
+pool or project world-writable.
+
 If neither pool nor fallback is writable, submissions containing files are
 correctly rejected. Repair storage; never accept a record that silently loses
 an upload.

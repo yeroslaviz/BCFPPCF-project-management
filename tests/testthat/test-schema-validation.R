@@ -333,3 +333,21 @@ testthat::test_that("the PPSV app contains no legacy database or cost schema art
   gitignore <- readLines(file.path(PPSV_TEST_REPO, ".gitignore"), warn = FALSE)
   testthat::expect_false(any(grepl("^/Users/|^[A-Za-z]:[/\\\\]", gitignore)))
 })
+
+testthat::test_that("production requirements and verification enforce project-owner ACLs", {
+  requirements <- paste(
+    readLines(file.path(PPSV_TEST_REPO, "scripts", "check_requirements.sh"), warn = FALSE),
+    collapse = "\n"
+  )
+  verifier <- paste(
+    readLines(file.path(PPSV_TEST_REPO, "scripts", "verify_deployment.sh"), warn = FALSE),
+    collapse = "\n"
+  )
+  testthat::expect_match(requirements, "APT_PACKAGES=(\n  acl\n", fixed = TRUE)
+  testthat::expect_match(verifier, "setfacl -m", fixed = TRUE)
+  testthat::expect_match(
+    verifier,
+    "can traverse and read/write a project-pool ACL probe",
+    fixed = TRUE
+  )
+})
