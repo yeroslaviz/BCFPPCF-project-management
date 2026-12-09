@@ -1641,7 +1641,7 @@ server <- function(input, output, session) {
           value = backend_call("ppsv_format_acceptance", request = record_list(detail)),
           width = "100%", rows = 12
         ),
-        tags$p("The PDF report will be saved in the project's reports folder and attached to this email."),
+        tags$p("The stored submission PDF from the project's reports folder will be attached to this email."),
         easyClose = FALSE,
         footer = tagList(
           modalButton("Cancel"),

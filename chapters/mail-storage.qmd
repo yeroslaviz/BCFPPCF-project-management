@@ -63,21 +63,18 @@ Accepted through the ordinary status control does not send mail.
 
 The review dialog shows the requester's current verified LDAP email and an
 editable confirmation message. Confirming sets the status to Accepted and
-queues a separate acceptance email with a PDF report attached. The report
-captures the contact and scientific/inquiry data, Accepted status, and active
-file manifest at acceptance time. It is saved as a report file in:
+queues a separate acceptance email with the PDF captured when the request was
+submitted. Acceptance does not generate a second report. The stored and
+user-facing filename follows the project-folder stem:
 
 ```text
-/fs/pool/pool-ppsvf-projects/PPSV000001_alice/reports/<generated-name>.pdf
+/fs/pool/pool-ppsvf-projects/PPSV000001_alice/reports/PPSV000001_alice_submission.pdf
 ```
 
-The user-facing download and attachment name is
-`PPSV000001-acceptance.pdf`. The stored report uses the normal checksum,
-permissions, cumulative storage limit, fallback, reconciliation, and authorized
-download mechanisms. When the pool is unavailable, it is saved in the
-corresponding fallback reports directory instead. A report-generation,
-storage, or queueing failure rolls back the acceptance and removes any staged
-report. Archived files are excluded from the shared report.
+The submission report uses the normal checksum, permissions, fallback,
+reconciliation, and authorized download mechanisms. If the stored report is
+missing, archived, ambiguous, or fails checksum validation, the acceptance is
+not queued and its status change is rolled back.
 
 Staff acceptance is independent of `PPSV_DIRECT_ACK`; it still requires enabled,
 authorized mail delivery and a current verified LDAP recipient. Editable form
@@ -88,7 +85,7 @@ staff to review the recipient again before confirming.
 The acceptance action queues at most one confirmation per request. Delivery
 failures are recorded and retried by the outbox worker; administrators can
 manually retry a failed acceptance from the delivery log. Each attempt uses
-the same saved PDF snapshot, including after fallback reconciliation. Missing
+the same submission PDF snapshot, including after fallback reconciliation. Missing
 or modified attachments block sending and appear as delivery failures. Later
 request edits do not replace the saved report.
 
@@ -174,7 +171,7 @@ the primary layout is:
 ├── inputs/
 ├── results/
 └── reports/
-    └── PPSV000001_alice_Request_report.pdf
+    └── PPSV000001_alice_submission.pdf
 ```
 
 The request report is generated as part of the same submission transaction and

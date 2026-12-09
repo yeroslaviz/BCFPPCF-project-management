@@ -30,6 +30,9 @@ ticket auto-reply/requester test, and an off-host recovery/pool snapshot policy.
   and reconciliation retained for pool outages.
 - Added a checksum-tracked request report at submission time and a dedicated
   `reports` directory alongside all user/staff `inputs` and `results` uploads.
+  Its name follows the project-folder stem, for example
+  `PPSV000001_alice_submission.pdf`, and acceptance emails reuse this report
+  instead of creating a second `_acceptance` file.
 - Reworked the report into a compact Helvetica-style layout with a smaller
   header, `Service:` or `Inquiry:` subtitle, two-column contact and scientific
   sections, billing under contact information, and no LDAP or status-history

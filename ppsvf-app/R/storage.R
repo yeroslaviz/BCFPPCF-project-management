@@ -27,6 +27,10 @@ ppsv_project_folder_name <- function(request_code, owner_username) {
   paste(code, owner, sep = "_")
 }
 
+ppsv_submission_report_name <- function(request_code, owner_username) {
+  paste0(ppsv_project_folder_name(request_code, owner_username), "_submission.pdf")
+}
+
 ppsv_path_is_within <- function(path, root) {
   path <- normalizePath(path, winslash = "/", mustWork = TRUE)
   root <- sub("/+$", "", normalizePath(root, winslash = "/", mustWork = TRUE))

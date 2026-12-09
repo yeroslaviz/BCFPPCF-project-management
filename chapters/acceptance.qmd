@@ -165,12 +165,14 @@ administrator.
   return unique sequential `PPSVnnnnnn` IDs across both request kinds.
 - [ ] Unicode, multiline values, edits, assignment, and all seven status changes
   round-trip correctly; history records actor, UTC timestamp, and note.
-- [ ] The PPSV PDF contains request/module, contact/scientific fields, current
-  status/history, and file manifest, with no cost/invoice content.
+- [ ] The PPSV submission PDF uses the project-folder stem plus
+  `_submission.pdf`, contains compact contact/scientific sections and the file
+  manifest, and has no cost, invoice, LDAP, or status-history content.
 - [ ] A technician/admin can review the verified recipient, edit the acceptance
-  message, and queue one acceptance email with the saved PDF attached. A normal
-  status change does not send the email, and requesters cannot invoke the action.
-- [ ] The acceptance report is visible as a report file, survives fallback
+  message, and queue one acceptance email with the stored submission PDF
+  attached. A normal status change does not send the email, and requesters
+  cannot invoke the action.
+- [ ] The submission report is visible as a report file, survives fallback
   reconciliation, and is reused unchanged on retry. Missing or changed PDFs
   block delivery; failures leave acceptance/delivery state clear to staff.
 

@@ -155,8 +155,7 @@ create_request <- function(payload, uploads = NULL, user, ctx = ppsv_default_con
       logo_path = ctx$config$logo_path,
       public_url = ctx$config$public_url
     )
-    folder_name <- ppsv_project_folder_name(code, db_user$username)
-    report_name <- paste0(folder_name, "_Request_report.pdf")
+    report_name <- ppsv_submission_report_name(code, db_user$username)
     report_records <- ppsv_store_uploads(
       code, db_user$username,
       list(datapath = report_path, name = report_name, type = "application/pdf"),

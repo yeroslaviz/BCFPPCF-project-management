@@ -26,6 +26,7 @@ testthat::test_that("staff review and queue acceptance with a PDF while requeste
   app_env$app_context <- ctx
   owner <- ppsv_test_user(ctx, "alice", email = "alice@ldap.example.org")
   request <- create_request(ppsv_valid_service_payload(), user = owner, ctx = ctx)
+  report_name <- ppsv_submission_report_name(request$request_code, request$owner_username)
   captured_modal <- NULL
   app_env$showModal <- function(ui, ...) captured_modal <<- as.character(ui)
 
@@ -54,9 +55,10 @@ testthat::test_that("staff review and queue acceptance with a PDF while requeste
     saved <- selected_request()
     testthat::expect_equal(saved$current_status, "Accepted")
     testthat::expect_equal(sum(saved$mail$message_kind == "acceptance"), 1L)
-    testthat::expect_true(any(saved$files$original_name == paste0(request$request_code, "-acceptance.pdf")))
+    testthat::expect_equal(saved$files$original_name, report_name)
     files_table <- output$files_table
-    testthat::expect_match(files_table, paste0(request$request_code, "-acceptance.pdf"), fixed = TRUE)
+    testthat::expect_match(files_table, report_name, fixed = TRUE)
+    testthat::expect_false(grepl("_acceptance", files_table, fixed = TRUE))
     testthat::expect_false(grepl("sha256", files_table, ignore.case = TRUE))
     testthat::expect_false(any(vapply(
       saved$files$sha256,

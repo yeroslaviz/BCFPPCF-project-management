@@ -283,7 +283,7 @@ testthat::test_that("every request creates a named pool folder and tracked submi
     "SELECT * FROM request_files WHERE request_id=? AND category='reports'",
     list(request$id)
   )
-  testthat::expect_equal(report$stored_name, "PPSV000001_alice_Request_report.pdf")
+  testthat::expect_equal(report$stored_name, "PPSV000001_alice_submission.pdf")
   testthat::expect_true(ppsv_path_is_within(report$absolute_path, project_dir))
   testthat::expect_equal(rawToChar(readBin(report$absolute_path, "raw", n = 4L)), "%PDF")
 })

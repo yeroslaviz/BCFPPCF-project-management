@@ -1,4 +1,4 @@
-testthat::test_that("staff acceptance saves a PDF and queues it for the verified requester", {
+testthat::test_that("staff acceptance reuses the submission PDF for the verified requester", {
   for (kind in c("service", "inquiry")) {
     ctx <- ppsv_test_context("service_reply_to", direct_ack = FALSE)
     owner <- ppsv_test_user(ctx, "alice", "alice@example.org", "Alice")
@@ -21,10 +21,10 @@ testthat::test_that("staff acceptance saves a PDF and queues it for the verified
     file <- ppsv_db_query(
       ctx,
       "SELECT * FROM request_files WHERE original_name=?",
-      list(paste0(request$request_code, "-acceptance.pdf"))
+      list(ppsv_submission_report_name(request$request_code, request$owner_username))
     )
     testthat::expect_equal(file$category, "reports")
-    testthat::expect_equal(file$original_name, paste0(request$request_code, "-acceptance.pdf"))
+    testthat::expect_equal(file$original_name, paste0(request$request_code, "_alice_submission.pdf"))
     testthat::expect_equal(file$storage_location, "pool")
     testthat::expect_equal(accepted$storage_state, "pool")
     testthat::expect_true(ppsv_path_is_within(
@@ -37,7 +37,7 @@ testthat::test_that("staff acceptance saves a PDF and queues it for the verified
     attachment <- ppsv_db_query(ctx, "SELECT * FROM mail_attachments")
     testthat::expect_equal(attachment$outbox_id, mail$id)
     testthat::expect_equal(attachment$file_id, file$id)
-    testthat::expect_length(accepted$files$id, 2L)
+    testthat::expect_length(accepted$files$id, 1L)
 
     captured <- NULL
     sender <- function(message, config) {
@@ -88,10 +88,10 @@ testthat::test_that("manual acceptance is deduplicated and retains the same PDF 
   original <- ppsv_db_query(
     ctx,
     "SELECT * FROM request_files WHERE original_name=?",
-    list(paste0(request$request_code, "-acceptance.pdf"))
+    list(ppsv_submission_report_name(request$request_code, request$owner_username))
   )
   testthat::expect_error(accept_request(request$request_code, user = staff, ctx = ctx), "already exists")
-  testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM request_files")), 2L)
+  testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM request_files")), 1L)
   update_request(request$request_code, list(protein_name = "Changed after acceptance"), user = staff, ctx = ctx)
   seen <- character()
   sender <- function(message, config) {
@@ -111,7 +111,7 @@ testthat::test_that("manual acceptance is deduplicated and retains the same PDF 
   testthat::expect_equal(ppsv_db_query(ctx, "SELECT status FROM mail_outbox WHERE message_kind='acceptance'")$status, "sent")
 })
 
-testthat::test_that("acceptance PDF uses fallback and remains attachable after pool reconciliation", {
+testthat::test_that("submission PDF uses fallback and remains attachable after pool reconciliation", {
   ctx <- ppsv_test_context("service_reply_to", pool = FALSE)
   owner <- ppsv_test_user(ctx, "alice")
   staff <- ppsv_test_user(ctx, "grzejszc")
@@ -121,11 +121,11 @@ testthat::test_that("acceptance PDF uses fallback and remains attachable after p
   file <- ppsv_db_query(
     ctx,
     "SELECT * FROM request_files WHERE original_name=?",
-    list(paste0(request$request_code, "-acceptance.pdf"))
+    list(ppsv_submission_report_name(request$request_code, request$owner_username))
   )
   testthat::expect_equal(file$storage_location, "fallback")
   dir.create(ctx$config$pool_root)
-  testthat::expect_equal(ppsv_reconcile_storage(ctx), 2L)
+  testthat::expect_equal(ppsv_reconcile_storage(ctx), 1L)
   path <- download_file(request$request_code, file$id, owner, ctx)
   testthat::expect_true(ppsv_path_is_within(path, ctx$config$pool_root))
   seen <- NULL
@@ -157,18 +157,17 @@ testthat::test_that("failed acceptance rolls back status, PDF record, outbox and
   testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM mail_attachments")), 0L)
   testthat::expect_equal(
     list.files(ctx$config$pool_root, recursive = TRUE),
-    "PPSV000001_alice/reports/PPSV000001_alice_Request_report.pdf"
+    "PPSV000001_alice/reports/PPSV000001_alice_submission.pdf"
   )
 })
 
 testthat::test_that("mail configuration and storage failures prevent partial acceptance", {
-  for (failure in c("disabled", "unapproved", "quota", "storage")) {
+  for (failure in c("disabled", "unapproved", "storage")) {
     ctx <- ppsv_test_context(if (failure == "disabled") "disabled" else "service_reply_to", pool = failure != "storage")
     owner <- ppsv_test_user(ctx, "alice")
     staff <- ppsv_test_user(ctx, "grzejszc")
     request <- create_request(ppsv_valid_inquiry_payload(), user = owner, ctx = ctx)
     if (failure == "unapproved") ctx$config$service_identity_authorized <- FALSE
-    if (failure == "quota") ctx$config$max_upload_mb <- 0.001
     if (failure == "storage") {
       unlink(ctx$config$fallback_root, recursive = TRUE)
       writeLines("blocked", ctx$config$fallback_root)
