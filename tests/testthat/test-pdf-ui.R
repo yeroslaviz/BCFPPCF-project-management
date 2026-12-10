@@ -9,6 +9,45 @@ testthat::test_that("service colours cover every service and keep inquiries dist
   testthat::expect_equal(ppsv_service_color("service", ""), "#D9E0E7")
 })
 
+testthat::test_that("edited report downloads use the last modification time", {
+  ctx <- ppsv_test_context()
+  owner <- ppsv_test_user(ctx, "alice")
+  staff <- ppsv_test_user(ctx, "yeroslaviz")
+  request <- create_request(ppsv_valid_service_payload(), user = owner, ctx = ctx)
+  report_name <- ppsv_submission_report_name(request$request_code, request$owner_username)
+  testthat::expect_equal(
+    ppsv_download_submission_report_name(
+      request$request_code, request$owner_username, request$content_edited_at, request$updated_at
+    ), report_name
+  )
+  status_only <- update_status(request$request_code, "Under review", user = staff, ctx = ctx)
+  testthat::expect_equal(
+    ppsv_download_submission_report_name(
+      status_only$request_code, status_only$owner_username,
+      status_only$content_edited_at, status_only$updated_at
+    ), report_name
+  )
+  edited <- update_request(
+    request$request_code, list(protein_name = "Revised protein"), user = owner, ctx = ctx
+  )
+  testthat::expect_true(nzchar(edited$content_edited_at))
+  stamp <- gsub("[-:]", "", edited$updated_at)
+  testthat::expect_equal(
+    ppsv_download_submission_report_name(
+      edited$request_code, edited$owner_username, edited$content_edited_at, edited$updated_at
+    ), sub("[.]pdf$", paste0("_", stamp, ".pdf"), report_name)
+  )
+  pdf_file <- file.path(attr(ctx, "test_root"), "edited-summary.pdf")
+  render_request_pdf(request$request_code, owner, pdf_file, ctx)
+  if (nzchar(Sys.which("pdftotext"))) {
+    report_text <- paste(system2("pdftotext", c(pdf_file, "-"), stdout = TRUE), collapse = "\n")
+    report_text <- iconv(report_text, from = "latin1", to = "UTF-8", sub = "")
+    testthat::expect_match(report_text, "Modified", fixed = TRUE)
+    testthat::expect_match(report_text, edited$updated_at, fixed = TRUE)
+    testthat::expect_match(report_text, "Revised protein", fixed = TRUE)
+  }
+})
+
 testthat::test_that("authorized PDF summaries contain compact request data and file manifest", {
   ctx <- ppsv_test_context()
   owner <- ppsv_test_user(ctx, "alice")
@@ -191,6 +230,10 @@ testthat::test_that("Shiny test mode renders conditional service and inquiry for
     testthat::expect_match(inquiry_detail, "Scientific Details", fixed = TRUE)
     testthat::expect_match(inquiry_detail, "Branch isolation", fixed = TRUE)
     testthat::expect_false(grepl("Billing code|Service module", inquiry_detail))
+    detail_layout <- output$active_page_ui$html
+    position <- function(id) regexpr(paste0('id="', id, '"'), detail_layout, fixed = TRUE)[[1L]]
+    testthat::expect_true(position("request_action_bar") < position("staff_controls"))
+    testthat::expect_true(position("staff_controls") < position("status_history_table"))
     refresh_requests()
     table <- request_table_view(requests_data())
     testthat::expect_equal(
@@ -202,9 +245,6 @@ testthat::test_that("Shiny test mode renders conditional service and inquiry for
     testthat::expect_equal(table$Status, "Submitted")
     testthat::expect_equal(table$Technician, "Unassigned")
     testthat::expect_equal(table$Created, app_env$field_value(saved, "created_at"))
-    testthat::expect_match(
-      request_table_view(requests_data(), badges = TRUE)$Service,
-      "--service-color: #E3D7C8;", fixed = TRUE
-    )
+    testthat::expect_equal(request_row_colours(requests_data()), "#E3D7C8")
   })
 })

@@ -229,3 +229,7 @@ protected environment; restart Shiny afterward. The mail outbox and health
 workers read the protected environment directly. For mail-mode changes,
 complete the decision test in [Mail and storage operations](mail-storage.qmd)
 and retain its evidence.
+
+Releases that update installed maintenance helpers or database schema checks
+require provisioning from the updated checkout before deployment. Ordinary
+application code changes require only deployment.

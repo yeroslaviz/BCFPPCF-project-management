@@ -379,6 +379,15 @@ ppsv_apply_migration_v5 <- function(con) {
   )
 }
 
+ppsv_apply_migration_v6 <- function(con) {
+  DBI::dbExecute(con, "ALTER TABLE requests ADD COLUMN content_edited_at TEXT")
+  DBI::dbExecute(
+    con,
+    "INSERT INTO schema_migrations(version, applied_at) VALUES (6, ?)",
+    params = list(ppsv_now())
+  )
+}
+
 ppsv_seed_reference_data <- function(con) {
   module_sql <- paste(
     "INSERT INTO service_modules(slug,name,description,url,display_order,active)",
@@ -479,6 +488,10 @@ ppsv_initialize_database <- function(config = ppsv_config(), reset = FALSE) {
     if (identical(as.integer(version), 4L)) {
       ppsv_apply_migration_v5(con)
       version <- 5L
+    }
+    if (identical(as.integer(version), 5L)) {
+      ppsv_apply_migration_v6(con)
+      version <- 6L
     }
     if (!identical(as.integer(version), PPSV_SCHEMA_VERSION)) {
       stop("Unsupported PPSV database schema version: ", version, call. = FALSE)

@@ -31,6 +31,18 @@ ppsv_submission_report_name <- function(request_code, owner_username) {
   paste0(ppsv_project_folder_name(request_code, owner_username), "_submission.pdf")
 }
 
+ppsv_download_submission_report_name <- function(request_code, owner_username,
+                                                 content_edited_at = NULL, updated_at = NULL) {
+  name <- ppsv_submission_report_name(request_code, owner_username)
+  if (!nzchar(ppsv_trim(content_edited_at))) return(name)
+  modified <- ppsv_trim(updated_at)
+  if (!grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$", modified)) {
+    ppsv_abort("Edited request has an invalid modification timestamp.", "ppsv_storage_error")
+  }
+  stamp <- gsub("[-:]", "", modified)
+  sub("[.]pdf$", paste0("_", stamp, ".pdf"), name)
+}
+
 ppsv_path_is_within <- function(path, root) {
   path <- normalizePath(path, winslash = "/", mustWork = TRUE)
   root <- sub("/+$", "", normalizePath(root, winslash = "/", mustWork = TRUE))

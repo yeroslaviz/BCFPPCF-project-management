@@ -974,8 +974,21 @@ server <- function(input, output, session) {
     metric_card(waiting, "Awaiting your input", "comment-dots", "amber")
   })
 
+  request_row_colours <- function(data) {
+    if (!is.data.frame(data) || !nrow(data)) return(character())
+    kind <- if ("request_kind" %in% names(data)) data$request_kind else rep("service", nrow(data))
+    slug <- if ("service_module_slug" %in% names(data)) data$service_module_slug else rep("", nrow(data))
+    vapply(seq_len(nrow(data)), function(index) {
+      ppsv_service_color(kind[[index]], slug[[index]])
+    }, character(1L))
+  }
+
   request_table_view <- function(data, badges = FALSE) {
-    if (!is.data.frame(data) || nrow(data) == 0L) return(data.frame())
+    if (!is.data.frame(data) || nrow(data) == 0L) return(data.frame(
+      "Project ID" = character(), "Customer" = character(), "Service" = character(),
+      "Status" = character(), "Technician" = character(), "Created" = character(),
+      check.names = FALSE
+    ))
     values <- function(name) {
       if (!name %in% names(data)) return(rep("", nrow(data)))
       result <- as.character(data[[name]])
@@ -1000,10 +1013,6 @@ server <- function(input, output, session) {
     inquiry_subject <- values("inquiry_subject")
     inquiry_subject[!nzchar(inquiry_subject)] <- "General inquiry / consultation"
     service <- ifelse(kind == "inquiry", inquiry_subject, service_name)
-    service_slug <- values("service_module_slug")
-    service_color <- vapply(seq_len(nrow(data)), function(index) {
-      ppsv_service_color(kind[[index]], service_slug[[index]])
-    }, character(1L))
     status <- prefer(values("current_status"), values("status"))
     status[!nzchar(status)] <- "Unknown"
     assignee_username <- values("assignee_username")
@@ -1022,13 +1031,7 @@ server <- function(input, output, session) {
     if (isTRUE(badges)) {
       project_id <- htmltools::htmlEscape(project_id)
       customer <- htmltools::htmlEscape(customer)
-      service <- vapply(seq_along(service), function(index) {
-        htmltools::doRenderTags(tags$span(
-          class = "service-badge",
-          style = sprintf("--service-color: %s;", service_color[[index]]),
-          service[[index]]
-        ))
-      }, character(1L))
+      service <- htmltools::htmlEscape(service)
       technician <- htmltools::htmlEscape(technician)
       created <- htmltools::htmlEscape(created)
       status <- vapply(status, function(value) {
@@ -1058,27 +1061,48 @@ server <- function(input, output, session) {
       ))
     }
     tagList(
-      if (requireNamespace("DT", quietly = TRUE)) DT::DTOutput("requests_table") else tableOutput("requests_table_base"),
+      if (requireNamespace("DT", quietly = TRUE)) DT::DTOutput("requests_table") else uiOutput("requests_table_base"),
       uiOutput("request_picker")
     )
   })
 
   if (requireNamespace("DT", quietly = TRUE)) {
     output$requests_table <- DT::renderDT({
-      DT::datatable(
-        request_table_view(requests_data(), badges = TRUE),
+      data <- requests_data()
+      display <- request_table_view(data, badges = TRUE)
+      display[["Row colour"]] <- request_row_colours(data)
+      table <- DT::datatable(
+        display,
         rownames = FALSE,
         selection = "single",
         filter = "top",
         escape = FALSE,
-        options = list(pageLength = 10, autoWidth = TRUE, dom = "tip")
+        options = list(
+          pageLength = 10, autoWidth = TRUE, dom = "tip",
+          columnDefs = list(list(targets = ncol(display) - 1L, visible = FALSE, searchable = FALSE))
+        )
+      )
+      DT::formatStyle(
+        table, "Service", valueColumns = "Row colour", target = "row",
+        backgroundColor = DT::styleEqual(unname(PPSV_SERVICE_COLORS), unname(PPSV_SERVICE_COLORS), default = "#FFFFFF")
       )
     })
   } else {
-    output$requests_table_base <- renderTable(
-      request_table_view(requests_data(), badges = TRUE),
-      striped = TRUE, hover = TRUE, sanitize.text.function = identity
-    )
+    output$requests_table_base <- renderUI({
+      data <- requests_data()
+      display <- request_table_view(data, badges = TRUE)
+      colours <- request_row_colours(data)
+      tags$table(
+        class = "table request-table-base",
+        tags$thead(tags$tr(lapply(names(display), tags$th))),
+        tags$tbody(lapply(seq_len(nrow(display)), function(index) {
+          tags$tr(
+            style = sprintf("background-color: %s;", colours[[index]]),
+            lapply(display[index, , drop = TRUE], function(value) tags$td(htmltools::HTML(value)))
+          )
+        }))
+      )
+    })
   }
 
   output$request_picker <- renderUI({
@@ -1297,13 +1321,13 @@ server <- function(input, output, session) {
       uiOutput("request_header"),
       uiOutput("request_overview"),
       uiOutput("request_action_bar"),
+      uiOutput("staff_controls"),
       tags$div(
         class = "detail-grid",
         tags$section(class = "content-card", tags$div(class = "card-heading", tags$div(tags$h2("Status history"), tags$p("A complete audit trail of progress updates."))), tableOutput("status_history_table")),
         tags$section(class = "content-card", tags$div(class = "card-heading", tags$div(tags$h2("Files"), tags$p("Inputs, results, and reports associated with this request."))), uiOutput("file_controls"), tableOutput("files_table"))
       ),
-      uiOutput("staff_controls"),
-        tags$section(class = "content-card", tags$div(class = "card-heading", tags$div(tags$h2("Mail delivery"), tags$p("Submission, acknowledgement, and project acceptance attempts are recorded here."))), uiOutput("mail_controls"), tags$div(class = "mail-table-scroll", tableOutput("request_mail_table")))
+      tags$section(class = "content-card", tags$div(class = "card-heading", tags$div(tags$h2("Mail delivery"), tags$p("Submission, acknowledgement, and project acceptance attempts are recorded here."))), uiOutput("mail_controls"), tags$div(class = "mail-table-scroll", tableOutput("request_mail_table")))
     )
   }
 
@@ -1471,7 +1495,14 @@ server <- function(input, output, session) {
   })
 
   output$download_summary <- downloadHandler(
-    filename = function() paste0(request_code(selected_request()), "-summary.pdf"),
+    filename = function() {
+      detail <- selected_request()
+      req(detail)
+      ppsv_download_submission_report_name(
+        request_code(detail), field_value(detail, "owner_username"),
+        field_value(detail, "content_edited_at"), field_value(detail, "updated_at")
+      )
+    },
     contentType = "application/pdf",
     content = function(file) {
       detail <- selected_request()

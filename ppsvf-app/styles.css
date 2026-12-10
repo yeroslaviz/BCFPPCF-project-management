@@ -938,18 +938,6 @@ textarea.form-control {
   border-top: 4px solid var(--service-color);
 }
 
-.service-badge {
-  display: inline-block;
-  max-width: 100%;
-  padding: 5px 9px;
-  border-radius: 8px;
-  color: var(--ppsv-ink);
-  background: var(--service-color);
-  font-weight: 650;
-  line-height: 1.35;
-  white-space: normal;
-}
-
 .request-code-line {
   display: flex;
   align-items: center;
@@ -1175,6 +1163,10 @@ textarea.form-control {
   padding-bottom: 11px;
   border-top-color: #edf1f0;
   vertical-align: middle;
+}
+
+.request-table-base > tbody > tr > td {
+  background-color: inherit;
 }
 
 .dataTables_wrapper .dataTables_filter input,

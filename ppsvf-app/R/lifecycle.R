@@ -207,16 +207,17 @@ update_request <- function(id, payload, user, ctx = ppsv_default_context()) {
     ppsv_require(user, "edit_request", row)
     module <- if (normalized$request_kind == "service") normalized$service_module_slug else NA_character_
     billing <- if (normalized$request_kind == "service") normalized$billing_code else NA_character_
+    edited_at <- ppsv_now()
     DBI::dbExecute(
       con,
       paste(
         "UPDATE requests SET service_module_slug=?,contact_name=?,contact_email=?,",
         "contact_email_verified=?,contact_name_verified=?,research_group=?,phone=?,billing_code=?,",
-        "updated_at=? WHERE id=?"
+        "updated_at=?,content_edited_at=? WHERE id=?"
       ),
       params = list(
         module, normalized$contact_name, normalized$contact_email, email_verified, name_verified,
-        normalized$research_group, normalized$phone, billing, ppsv_now(), row$id[[1L]]
+        normalized$research_group, normalized$phone, billing, edited_at, edited_at, row$id[[1L]]
       )
     )
     ppsv_update_request_detail(con, row$id[[1L]], normalized)

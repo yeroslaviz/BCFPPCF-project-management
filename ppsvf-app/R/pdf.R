@@ -380,7 +380,7 @@ ppsv_write_request_pdf <- function(request, details = list(), status_history = d
     if (!identical(kind, "inquiry")) pdf_cell("Billing code", ppsv_pdf_value(request, "billing_code"), TRUE)
   )
   paired_row(
-    pdf_cell("Created", ppsv_pdf_value(request, "created_at"), TRUE),
+    pdf_cell("Modified", ppsv_pdf_first(request, c("updated_at", "created_at")), TRUE),
     pdf_cell("Technician", ppsv_pdf_value(request, "assignee_username"), TRUE)
   )
   paired_row(
