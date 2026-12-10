@@ -495,6 +495,7 @@ module_card <- function(module, compact = FALSE) {
   safe_url <- grepl("^https://", module_url, ignore.case = TRUE)
   tags$article(
     class = paste("service-card", if (compact) "service-card-compact" else ""),
+    style = sprintf("--service-color: %s;", ppsv_service_color("service", module$slug)),
     tags$div(class = "service-number", scalar_text(module$order, "")),
     tags$div(
       class = "service-copy",
@@ -999,6 +1000,9 @@ server <- function(input, output, session) {
     inquiry_subject <- values("inquiry_subject")
     inquiry_subject[!nzchar(inquiry_subject)] <- "General inquiry / consultation"
     service <- ifelse(kind == "inquiry", inquiry_subject, service_name)
+    service_color <- vapply(seq_len(nrow(data)), function(index) {
+      ppsv_service_color(kind[[index]], values("service_module_slug")[[index]])
+    }, character(1L))
     status <- prefer(values("current_status"), values("status"))
     status[!nzchar(status)] <- "Unknown"
     assignee_username <- values("assignee_username")
@@ -1017,7 +1021,13 @@ server <- function(input, output, session) {
     if (isTRUE(badges)) {
       project_id <- htmltools::htmlEscape(project_id)
       customer <- htmltools::htmlEscape(customer)
-      service <- htmltools::htmlEscape(service)
+      service <- vapply(seq_along(service), function(index) {
+        htmltools::doRenderTags(tags$span(
+          class = "service-badge",
+          style = sprintf("--service-color: %s;", service_color[[index]]),
+          service[[index]]
+        ))
+      }, character(1L))
       technician <- htmltools::htmlEscape(technician)
       created <- htmltools::htmlEscape(created)
       status <- vapply(status, function(value) {
@@ -1148,6 +1158,7 @@ server <- function(input, output, session) {
     if (choice == "__inquiry__") {
       return(tags$div(
         class = "selected-service inquiry-selection",
+        style = sprintf("--service-color: %s;", ppsv_service_color("inquiry")),
         tags$span(icon("comments"), class = "selected-service-icon"),
         tags$div(tags$h3("General inquiry / consultation"), tags$p("Open a tracked conversation with the PPSV team without creating a protein service submission."))
       ))
@@ -1303,6 +1314,7 @@ server <- function(input, output, session) {
     }
     tags$section(
       class = "request-title-card",
+      style = sprintf("--service-color: %s;", ppsv_service_color(kind, field_value(detail, "service_module_slug"))),
       tags$div(
         tags$p(if (kind == "inquiry") "GENERAL INQUIRY" else "SERVICE REQUEST", class = "eyebrow"),
         tags$div(class = "request-code-line", tags$h1(request_code(detail)), status_badge(field_value(detail, "status", field_value(detail, "current_status")))),
@@ -1371,7 +1383,10 @@ server <- function(input, output, session) {
     }
     tagList(
       tags$section(
-        class = "content-card",
+        class = "content-card request-contact-card",
+        style = sprintf("--service-color: %s;", ppsv_service_color(
+          field_value(detail, "request_kind", "service"), field_value(detail, "service_module_slug")
+        )),
         tags$div(class = "card-heading", tags$div(tags$h2("Contact Information"), tags$p("Contact and billing details for this request."))),
         if (staff && length(unverified)) tags$div(
           class = "alert alert-warning",
@@ -1385,7 +1400,10 @@ server <- function(input, output, session) {
         }))
       ),
       tags$section(
-        class = "content-card",
+        class = "content-card request-scientific-card",
+        style = sprintf("--service-color: %s;", ppsv_service_color(
+          field_value(detail, "request_kind", "service"), field_value(detail, "service_module_slug")
+        )),
         tags$div(class = "card-heading", tags$div(tags$h2("Scientific Details"), tags$p("The submitted scientific information."))),
         tags$dl(class = "detail-list", lapply(seq_len(nrow(scientific_rows)), function(index) {
           tags$div(tags$dt(scientific_rows$Field[[index]]), tags$dd(scientific_rows$Value[[index]]))

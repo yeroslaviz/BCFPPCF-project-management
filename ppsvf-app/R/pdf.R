@@ -129,7 +129,8 @@ ppsv_write_request_pdf <- function(request, details = list(), status_history = d
 
   navy <- "#243746"
   teal <- "#007E87"
-  pale <- "#EAF5F4"
+  kind <- tolower(ppsv_pdf_value(request, "request_kind", "service"))
+  service_color <- ppsv_service_color(kind, ppsv_pdf_value(request, "service_module_slug"))
   ink <- "#263238"
   muted <- "#607D8B"
   line <- "#CBD8DC"
@@ -153,7 +154,7 @@ ppsv_write_request_pdf <- function(request, details = list(), status_history = d
     )
     grid::grid.rect(
       x = 0.5, y = 0.921, width = 1, height = 0.006,
-      gp = grid::gpar(fill = teal, col = NA)
+      gp = grid::gpar(fill = service_color, col = NA)
     )
     if (!is.null(logo)) {
       grid::grid.raster(logo, x = 0.11, y = 0.963, width = 0.11, height = 0.052)
@@ -206,8 +207,8 @@ ppsv_write_request_pdf <- function(request, details = list(), status_history = d
 
   section <- function(title) {
     ensure_space(0.102)
-    graphics::rect(0.055, y - 0.032, 0.945, y + 0.006, col = pale, border = NA)
-    graphics::rect(0.055, y - 0.032, 0.062, y + 0.006, col = teal, border = NA)
+    graphics::rect(0.055, y - 0.032, 0.945, y + 0.006, col = service_color, border = NA)
+    graphics::rect(0.055, y - 0.032, 0.062, y + 0.006, col = navy, border = NA)
     graphics::text(0.075, y - 0.013, title, adj = c(0, 0.5), cex = 0.90, font = 2, col = navy)
     y <<- y - 0.050
   }
@@ -358,7 +359,6 @@ ppsv_write_request_pdf <- function(request, details = list(), status_history = d
 
   new_page()
   code <- ppsv_pdf_first(request, c("request_code", "code"), "PPSV request")
-  kind <- tolower(ppsv_pdf_value(request, "request_kind", "service"))
   graphics::text(0.055, y, code, adj = c(0, 1), cex = 1.38, font = 2, col = navy)
   y <- y - 0.052
   summary_title <- if (identical(kind, "inquiry")) {

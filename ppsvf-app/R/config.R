@@ -100,6 +100,24 @@ PPSV_SERVICE_MODULES <- data.frame(
   stringsAsFactors = FALSE
 )
 
+# The first eight colours follow the service catalogue order; the ninth is for
+# general inquiries, regardless of any related service selected in the form.
+PPSV_SERVICE_COLORS <- setNames(
+  c("#F4A7A9", "#F7C49F", "#F6E4A1", "#B8DFC6", "#A8DCE0",
+    "#A9C5EB", "#BEB8EB", "#DFB8E8", "#E3D7C8"),
+  c(PPSV_SERVICE_MODULES$slug, "__inquiry__")
+)
+
+ppsv_service_color <- function(request_kind = "service", service_module_slug = "") {
+  key <- if (identical(tolower(ppsv_trim(request_kind)), "inquiry")) {
+    "__inquiry__"
+  } else {
+    ppsv_trim(service_module_slug)
+  }
+  color <- PPSV_SERVICE_COLORS[[key]]
+  if (is.null(color)) "#D9E0E7" else unname(color)
+}
+
 PPSV_ADMIN_USERS <- data.frame(
   username = c("yeroslaviz", "basquin"),
   display_name = c("Assa Yeroslaviz", "Jerome Basquin"),
