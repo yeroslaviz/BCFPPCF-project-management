@@ -317,6 +317,20 @@ ppsv_write_request_pdf <- function(request, details = list(), status_history = d
     invisible(NULL)
   }
 
+  reference_field <- function(url) {
+    url <- trimws(ppsv_pdf_scalar(url))
+    if (!nzchar(url)) return(invisible(NULL))
+    ensure_space(0.064)
+    graphics::text(0.065, y, "Reference", adj = c(0, 1), cex = 0.72, font = 2, col = muted)
+    # Keep the complete URL on one line so PDF readers can recognize it as a
+    # link and users can copy it without inserted line breaks.
+    width <- graphics::strwidth(url, units = "user", cex = 0.78)
+    url_cex <- if (width > 0.87) 0.78 * 0.87 / width else 0.78
+    graphics::text(0.065, y - 0.020, url, adj = c(0, 1), cex = url_cex, col = teal)
+    y <<- y - 0.064
+    invisible(NULL)
+  }
+
   note <- function(text) {
     wrapped <- ppsv_pdf_wrap_text(ppsv_pdf_scalar(text), width = 0.87, cex = 0.72)
     height <- max(0.035, length(wrapped) * 0.020 + 0.012)
@@ -331,7 +345,6 @@ ppsv_write_request_pdf <- function(request, details = list(), status_history = d
   new_page()
   code <- ppsv_pdf_first(request, c("request_code", "code"), "PPSV request")
   kind <- tolower(ppsv_pdf_value(request, "request_kind", "service"))
-  status <- ppsv_pdf_first(request, c("current_status", "status"), "Submitted")
   graphics::text(0.055, y, code, adj = c(0, 1), cex = 1.38, font = 2, col = navy)
   y <- y - 0.052
   summary_title <- if (identical(kind, "inquiry")) {
@@ -344,23 +357,22 @@ ppsv_write_request_pdf <- function(request, details = list(), status_history = d
   y <- y - 0.054
 
   section("Contact information")
-  contact_fields <- list(
-    pdf_cell("Project ID", code, TRUE),
-    pdf_cell("Status", status, TRUE),
-    pdf_cell("Request type", if (identical(kind, "inquiry")) "General inquiry / consultation" else "Service request", TRUE),
-    pdf_cell("Owner", ppsv_pdf_value(request, "owner_username"), TRUE),
-    pdf_cell("Technician", ppsv_pdf_value(request, "assignee_username"), TRUE),
-    pdf_cell("Created", ppsv_pdf_value(request, "created_at"), TRUE),
-    pdf_cell("Last updated", ppsv_pdf_value(request, "updated_at"), TRUE),
+  paired_row(
     pdf_cell("Name", ppsv_pdf_first(request, c("contact_name", "submitter_name")), TRUE),
-    pdf_cell("E-mail", ppsv_pdf_first(request, c("contact_email", "submitter_email")), TRUE),
-    pdf_cell("Research group", ppsv_pdf_value(request, "research_group"), TRUE),
-    pdf_cell("Phone", ppsv_pdf_value(request, "phone"), TRUE)
+    pdf_cell("E-mail", ppsv_pdf_first(request, c("contact_email", "submitter_email")), TRUE)
   )
-  if (!identical(kind, "inquiry")) {
-    contact_fields <- c(contact_fields, list(pdf_cell("Billing code", ppsv_pdf_value(request, "billing_code"), TRUE)))
-  }
-  paired_fields(contact_fields)
+  paired_row(
+    pdf_cell("Phone", ppsv_pdf_value(request, "phone"), TRUE),
+    if (!identical(kind, "inquiry")) pdf_cell("Billing code", ppsv_pdf_value(request, "billing_code"), TRUE)
+  )
+  paired_row(
+    pdf_cell("Created", ppsv_pdf_value(request, "created_at"), TRUE),
+    pdf_cell("Technician", ppsv_pdf_value(request, "assignee_username"), TRUE)
+  )
+  paired_row(
+    pdf_cell("Owner", ppsv_pdf_value(request, "owner_username"), TRUE),
+    pdf_cell("Research group", ppsv_pdf_value(request, "research_group"), TRUE)
+  )
 
   if (identical(kind, "inquiry")) {
     section("Inquiry")
@@ -368,9 +380,9 @@ ppsv_write_request_pdf <- function(request, details = list(), status_history = d
     paired_fields(list(
       pdf_cell("Related service", related, TRUE),
       pdf_cell("Subject", ppsv_pdf_first(details, c("subject", "inquiry_subject"), ppsv_pdf_value(request, "inquiry_subject")), TRUE),
-      pdf_cell("Message", ppsv_pdf_first(details, c("message", "inquiry_message"), ppsv_pdf_value(request, "inquiry_message")), TRUE),
-      pdf_cell("Reference", ppsv_pdf_value(module, "url"))
+      pdf_cell("Message", ppsv_pdf_first(details, c("message", "inquiry_message"), ppsv_pdf_value(request, "inquiry_message")), TRUE)
     ))
+    reference_field(ppsv_pdf_value(module, "url"))
   } else {
     section("Scientific request")
     service_fields <- c(
@@ -390,8 +402,8 @@ ppsv_write_request_pdf <- function(request, details = list(), status_history = d
       }
       scientific_fields[[length(scientific_fields) + 1L]] <- pdf_cell(ppsv_pdf_label(name), value)
     }
-    scientific_fields[[length(scientific_fields) + 1L]] <- pdf_cell("Reference", ppsv_pdf_value(module, "url"))
     paired_fields(scientific_fields)
+    reference_field(ppsv_pdf_value(module, "url"))
   }
 
   section("File manifest")

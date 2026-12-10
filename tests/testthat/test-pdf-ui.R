@@ -24,11 +24,13 @@ testthat::test_that("authorized PDF summaries contain compact request data and f
     text <- iconv(text, from = "latin1", to = "UTF-8", sub = "")
     testthat::expect_match(text, request$request_code, fixed = TRUE)
     testthat::expect_match(text, "Protein Purification", fixed = TRUE)
-    testthat::expect_match(text, "Under review", fixed = TRUE)
+    testthat::expect_false(grepl("Project ID|Last updated|Request type|Status", text))
     testthat::expect_match(text, "Alice", fixed = TRUE)
     testthat::expect_match(text, "P12345", fixed = TRUE)
     testthat::expect_match(text, "Contact information", fixed = TRUE)
     testthat::expect_match(text, "Service: Protein Purification", fixed = TRUE)
+    reference <- PPSV_SERVICE_MODULES$url[PPSV_SERVICE_MODULES$slug == "protein-purification"]
+    testthat::expect_true(any(grepl(reference, strsplit(text, "\n", fixed = TRUE)[[1L]], fixed = TRUE)))
     testthat::expect_match(text, "construct", fixed = TRUE)
     testthat::expect_match(text, "SHA-256", fixed = TRUE)
     testthat::expect_match(text, substr(request$files$sha256[[1L]], 1L, 12L), fixed = TRUE)
@@ -54,7 +56,7 @@ testthat::test_that("general-inquiry PDF excludes protein and billing sections",
   if (nzchar(Sys.which("pdftotext"))) {
     text <- paste(system2("pdftotext", c(pdf_file, "-"), stdout = TRUE), collapse = "\n")
     text <- iconv(text, from = "latin1", to = "UTF-8", sub = "")
-    testthat::expect_match(text, "General inquiry / consultation", fixed = TRUE)
+    testthat::expect_false(grepl("Request type|Last updated|Project ID|Status", text))
     testthat::expect_match(text, "Inquiry: Construct consultation", fixed = TRUE)
     testthat::expect_match(text, "Construct consultation", fixed = TRUE)
     testthat::expect_match(text, "Please advise", fixed = TRUE)
