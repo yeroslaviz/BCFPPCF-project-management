@@ -119,7 +119,7 @@ ppsv_pdf_label <- function(name) {
 
 ppsv_write_request_pdf <- function(request, details = list(), status_history = data.frame(),
                                    files = data.frame(), module = NULL, file,
-                                   logo_path = "", public_url = "") {
+                                   logo_path = "", footer_logo_path = "", public_url = "") {
   request <- if (is.data.frame(request)) as.list(request[1L, , drop = FALSE]) else request
   details <- if (is.data.frame(details)) as.list(details[1L, , drop = FALSE]) else details
   if (!is.list(request)) stop("request must be a list or one-row data frame", call. = FALSE)
@@ -134,6 +134,10 @@ ppsv_write_request_pdf <- function(request, details = list(), status_history = d
   muted <- "#607D8B"
   line <- "#CBD8DC"
   logo <- ppsv_pdf_read_logo(logo_path)
+  footer_logo <- ppsv_pdf_read_logo(footer_logo_path)
+  if (nzchar(ppsv_pdf_scalar(footer_logo_path)) && is.null(footer_logo)) {
+    stop("The BCF footer logo could not be loaded.", call. = FALSE)
+  }
   page <- 0L
   y <- 0.88
   ppsv_pdf_open_device(file)
@@ -178,6 +182,16 @@ ppsv_write_request_pdf <- function(request, details = list(), status_history = d
       footer, x = 0.055, y = 0.035, just = c("left", "centre"),
       gp = grid::gpar(col = muted, fontsize = 6.0)
     )
+    if (!is.null(footer_logo)) {
+      logo_height <- 0.032
+      logo_width <- logo_height * (11.69 / 8.27) *
+        (dim(footer_logo)[[2L]] / dim(footer_logo)[[1L]])
+      grid::grid.raster(
+        footer_logo, x = 0.945, y = 0.035,
+        width = logo_width, height = logo_height,
+        just = c("right", "centre"), interpolate = TRUE
+      )
+    }
     y <<- 0.895
   }
 
@@ -449,6 +463,7 @@ render_request_pdf <- function(id, user, path, ctx = ppsv_default_context()) {
     module = module,
     file = path,
     logo_path = ctx$config$logo_path,
+    footer_logo_path = file.path(ctx$config$app_dir, "www", "bcf_footer_logo.png"),
     public_url = ctx$config$public_url
   )
 }

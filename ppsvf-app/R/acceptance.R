@@ -112,7 +112,9 @@ accept_request <- function(id, message = NULL, recipient = NULL, user,
       request = request, details = request,
       files = request$files[request$files$category != "reports", , drop = FALSE],
       module = module, file = report_path,
-      logo_path = ctx$config$logo_path, public_url = ctx$config$public_url
+      logo_path = ctx$config$logo_path,
+      footer_logo_path = file.path(ctx$config$app_dir, "www", "bcf_footer_logo.png"),
+      public_url = ctx$config$public_url
     )
     report_name <- ppsv_submission_report_name(
       request$request_code, request$owner_username
