@@ -23,6 +23,14 @@ ticket auto-reply/requester test, and an off-host recovery/pool snapshot policy.
 
 ## Latest repository changes
 
+### 2026-12-10
+
+- Replaced the per-project POSIX ACL implementation with BCFMS-style project
+  modes: `0777` for project/category directories and `0666` for stored files.
+  The protected fallback root and facility-managed pool root retain their
+  existing permissions. Deployment verifies the new modes without `setfacl`.
+  Existing stored files are not changed by this release.
+
 ### 2026-12-09
 
 - Connected request storage to `pool-ppsvf-projects` using the

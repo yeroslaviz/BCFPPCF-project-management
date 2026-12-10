@@ -192,13 +192,13 @@ administrator.
 
 ## Storage and permissions exercise
 
-Inspect ACLs and create a disposable service-user probe:
+Create a disposable service-user probe:
 
 ```bash
 sudo getfacl /fs/pool/pool-ppsvf-projects
 probe="/fs/pool/pool-ppsvf-projects/.ppsv-handoff-$$"
 sudo -u ppsvf-shiny-user bash -c \
-  'umask 0007; mkdir "$1"; chmod 2770 "$1"; touch "$1/probe"; chmod 0660 "$1/probe"' \
+  'umask 0007; mkdir "$1"; chmod 0777 "$1"; touch "$1/probe"; chmod 0666 "$1/probe"' \
   bash "$probe"
 sudo stat -c '%U:%G %a %n' "$probe" "$probe/probe"
 sudo -u ppsvf-shiny-user unlink "$probe/probe"
@@ -206,9 +206,8 @@ sudo -u ppsvf-shiny-user rmdir "$probe"
 ```
 
 - [ ] Service user writes primary pool and fallback; PPSV-created
-  directories/files are `2770`/`0660`. The project owner's NSS account can
-  traverse the pool root, has `rwx` on its project/category directories and
-  `rw` on its files, and another ordinary user cannot access that project.
+  directories/files are `0777`/`0666`. A customer with pool-root traversal
+  can enter their project and read its files.
 - [ ] A request appears at `PPSVnnnnnn/{inputs,results}` and the database keeps
   generated name, original name, size, uploader, location, and SHA-256.
 - [ ] Traversal names, symlinks, and unauthorized direct IDs are rejected.

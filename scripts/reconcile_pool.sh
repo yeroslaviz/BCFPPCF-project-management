@@ -22,5 +22,5 @@ APP_DIR="$(validate_active_app_dir)"
 [[ -n "${APP_DIR}" && -f "${APP_DIR}/R/load_backend.R" ]] || die "Backend loader is missing from the active release."
 
 cd "${APP_DIR}"
-log "Reconciling fallback uploads and repairing project-owner ACLs. Files are checksum-verified before database paths change."
+log "Reconciling fallback uploads. Files are checksum-verified before database paths change."
 run_as_app "${PPSV_R_BIN}/Rscript" -e 'source("R/load_backend.R"); ppsv_initialize(); print(ppsv_reconcile_storage())'

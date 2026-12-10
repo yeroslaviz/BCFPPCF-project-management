@@ -80,7 +80,6 @@ case "$(uname -m)" in
 esac
 
 APT_PACKAGES=(
-  acl
   apache2
   build-essential
   ca-certificates

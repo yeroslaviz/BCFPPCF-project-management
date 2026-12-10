@@ -31,83 +31,6 @@ ppsv_submission_report_name <- function(request_code, owner_username) {
   paste0(ppsv_project_folder_name(request_code, owner_username), "_submission.pdf")
 }
 
-ppsv_owner_acl_entries <- function(owner_username, directory = FALSE) {
-  owner <- ppsv_normalize_username(owner_username)
-  if (isTRUE(directory)) {
-    return(c(
-      paste0("u:", owner, ":rwx"), "m::rwx",
-      "d:u::rwx", paste0("d:u:", owner, ":rwx"),
-      "d:g::rwx", "d:m::rwx", "d:o::---"
-    ))
-  }
-  c(paste0("u:", owner, ":rw-"), "m::rw-")
-}
-
-ppsv_apply_owner_acl <- function(path, owner_username, directory = FALSE) {
-  if (!file.exists(path) || ppsv_is_symlink(path) ||
-      !identical(isTRUE(file.info(path)$isdir), isTRUE(directory))) {
-    ppsv_abort("Cannot apply a project-owner ACL to an unsafe storage path.", "ppsv_storage_error")
-  }
-  command <- Sys.which("setfacl")
-  if (!nzchar(command)) {
-    ppsv_abort("setfacl is required for project-owner pool access.", "ppsv_storage_error")
-  }
-  entries <- paste(ppsv_owner_acl_entries(owner_username, directory), collapse = ",")
-  output <- tryCatch(
-    suppressWarnings(system2(
-      command, c("-m", shQuote(entries), "--", shQuote(path)),
-      stdout = TRUE, stderr = TRUE
-    )),
-    error = function(error) structure(conditionMessage(error), status = 1L)
-  )
-  status <- attr(output, "status") %||% 0L
-  if (!identical(as.integer(status), 0L)) {
-    detail <- paste(as.character(output), collapse = " ")
-    ppsv_abort(
-      paste0(
-        "Could not grant project-pool access to ",
-        ppsv_normalize_username(owner_username),
-        if (nzchar(detail)) paste0(": ", detail) else "."
-      ),
-      "ppsv_storage_error"
-    )
-  }
-  invisible(normalizePath(path, winslash = "/", mustWork = TRUE))
-}
-
-ppsv_apply_project_owner_acl <- function(root, request_code, owner_username) {
-  root_normal <- normalizePath(root, winslash = "/", mustWork = TRUE)
-  project_dir <- file.path(
-    root_normal, ppsv_project_folder_name(request_code, owner_username)
-  )
-  if (!dir.exists(project_dir) || ppsv_is_symlink(project_dir) ||
-      !ppsv_path_is_within(project_dir, root_normal)) {
-    ppsv_abort("Cannot apply an owner ACL to an unsafe project directory.", "ppsv_storage_error")
-  }
-  directories <- list.dirs(project_dir, full.names = TRUE, recursive = TRUE)
-  for (directory in directories) {
-    if (ppsv_is_symlink(directory)) {
-      ppsv_abort("Symbolic links are not permitted in PPSV project storage.", "ppsv_storage_error")
-    }
-    ppsv_apply_owner_acl(directory, owner_username, directory = TRUE)
-  }
-  entries <- list.files(
-    project_dir, full.names = TRUE, recursive = TRUE,
-    all.files = TRUE, no.. = TRUE, include.dirs = FALSE
-  )
-  if (length(entries)) {
-    info <- file.info(entries)
-    files <- entries[!is.na(info$isdir) & !info$isdir]
-    for (file in files) {
-      if (ppsv_is_symlink(file)) {
-        ppsv_abort("Symbolic links are not permitted in PPSV project storage.", "ppsv_storage_error")
-      }
-      ppsv_apply_owner_acl(file, owner_username, directory = FALSE)
-    }
-  }
-  invisible(project_dir)
-}
-
 ppsv_path_is_within <- function(path, root) {
   path <- normalizePath(path, winslash = "/", mustWork = TRUE)
   root <- sub("/+$", "", normalizePath(root, winslash = "/", mustWork = TRUE))
@@ -215,7 +138,7 @@ ppsv_prepare_storage_directory <- function(root, request_code, owner_username, c
   if (file.exists(request_dir) && !dir.exists(request_dir)) {
     ppsv_abort("The PPSV request storage path is not a directory.", "ppsv_storage_error")
   }
-  if (!dir.exists(request_dir) && !dir.create(request_dir, recursive = FALSE, mode = "2770")) {
+  if (!dir.exists(request_dir) && !dir.create(request_dir, recursive = FALSE, mode = "0777")) {
     ppsv_abort("Could not create the PPSV request storage directory.", "ppsv_storage_error")
   }
   if (ppsv_is_symlink(request_dir)) {
@@ -224,14 +147,14 @@ ppsv_prepare_storage_directory <- function(root, request_code, owner_username, c
   if (file.exists(category_dir) && !dir.exists(category_dir)) {
     ppsv_abort("The PPSV file-category path is not a directory.", "ppsv_storage_error")
   }
-  if (!dir.exists(category_dir) && !dir.create(category_dir, recursive = FALSE, mode = "2770")) {
+  if (!dir.exists(category_dir) && !dir.create(category_dir, recursive = FALSE, mode = "0777")) {
     ppsv_abort("Could not create the PPSV file-category directory.", "ppsv_storage_error")
   }
   if (ppsv_is_symlink(category_dir) || !ppsv_path_is_within(category_dir, root_normal)) {
     ppsv_abort("Unsafe PPSV storage path.", "ppsv_storage_error")
   }
-  Sys.chmod(request_dir, mode = "2770", use_umask = FALSE)
-  Sys.chmod(category_dir, mode = "2770", use_umask = FALSE)
+  Sys.chmod(request_dir, mode = "0777", use_umask = FALSE)
+  Sys.chmod(category_dir, mode = "0777", use_umask = FALSE)
   category_dir
 }
 
@@ -355,13 +278,6 @@ ppsv_store_uploads <- function(request_code, owner_username, uploads, category,
     config, request_code, owner_username, category
   )
   directory <- target$directory
-  owner_acl_required <- identical(target$location, "pool") &&
-    !isTRUE(config$allow_local_pool %||% FALSE)
-  if (owner_acl_required) {
-    ppsv_apply_owner_acl(dirname(directory), owner_username, directory = TRUE)
-    ppsv_apply_owner_acl(directory, owner_username, directory = TRUE)
-  }
-
   created <- character()
   on.exit({
     if (length(created)) unlink(created, recursive = FALSE, force = TRUE)
@@ -390,10 +306,7 @@ ppsv_store_uploads <- function(request_code, owner_username, uploads, category,
         !ppsv_path_is_within(destination, target$root)) {
       ppsv_abort("Unsafe PPSV storage path.", "ppsv_storage_error")
     }
-    Sys.chmod(destination, mode = "0660", use_umask = FALSE)
-    if (owner_acl_required) {
-      ppsv_apply_owner_acl(destination, owner_username, directory = FALSE)
-    }
+    Sys.chmod(destination, mode = "0666", use_umask = FALSE)
     checksum <- digest::digest(file = destination, algo = "sha256", serialize = FALSE)
     records[[i]] <- data.frame(
       category = category,
@@ -454,27 +367,6 @@ ppsv_reconcile_storage <- function(ctx = ppsv_default_context()) {
   }
   con <- ppsv_db_connect(config)
   on.exit(DBI::dbDisconnect(con), add = TRUE)
-  owner_acl_required <- !isTRUE(config$allow_local_pool %||% FALSE)
-  if (owner_acl_required) {
-    projects <- DBI::dbGetQuery(
-      con,
-      paste(
-        "SELECT DISTINCT r.request_code,r.owner_username FROM requests r",
-        "JOIN request_files f ON f.request_id=r.id WHERE f.storage_location='pool'"
-      )
-    )
-    for (i in seq_len(nrow(projects))) {
-      project_dir <- file.path(
-        config$pool_root,
-        ppsv_project_folder_name(projects$request_code[[i]], projects$owner_username[[i]])
-      )
-      if (dir.exists(project_dir)) {
-        ppsv_apply_project_owner_acl(
-          config$pool_root, projects$request_code[[i]], projects$owner_username[[i]]
-        )
-      }
-    }
-  }
   rows <- DBI::dbGetQuery(
     con,
     paste(
@@ -494,20 +386,13 @@ ppsv_reconcile_storage <- function(ctx = ppsv_default_context()) {
       error = function(error) NULL
     )
     if (is.null(directory)) next
-    if (owner_acl_required) {
-      ppsv_apply_owner_acl(dirname(directory), row$owner_username, directory = TRUE)
-      ppsv_apply_owner_acl(directory, row$owner_username, directory = TRUE)
-    }
     destination <- file.path(directory, row$stored_name)
     existed_before <- file.exists(destination)
     if (ppsv_is_symlink(destination)) next
     if (!existed_before) {
       if (!file.copy(source, destination, overwrite = FALSE, copy.mode = FALSE)) next
     }
-    Sys.chmod(destination, mode = "0660", use_umask = FALSE)
-    if (owner_acl_required) {
-      ppsv_apply_owner_acl(destination, row$owner_username, directory = FALSE)
-    }
+    Sys.chmod(destination, mode = "0666", use_umask = FALSE)
     if (!identical(
       digest::digest(file = destination, algo = "sha256", serialize = FALSE),
       row$sha256
@@ -521,20 +406,6 @@ ppsv_reconcile_storage <- function(ctx = ppsv_default_context()) {
       params = list(normalizePath(destination, winslash = "/"), row$id)
     )
     moved <- moved + as.integer(changed)
-  }
-  if (owner_acl_required) {
-    projects <- DBI::dbGetQuery(
-      con,
-      paste(
-        "SELECT DISTINCT r.request_code,r.owner_username FROM requests r",
-        "JOIN request_files f ON f.request_id=r.id WHERE f.storage_location='pool'"
-      )
-    )
-    for (i in seq_len(nrow(projects))) {
-      ppsv_apply_project_owner_acl(
-        config$pool_root, projects$request_code[[i]], projects$owner_username[[i]]
-      )
-    }
   }
   DBI::dbExecute(
     con,

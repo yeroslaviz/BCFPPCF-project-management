@@ -197,12 +197,11 @@ uploads in `inputs` and `results`; generated reports are tracked separately.
 Submissions are rejected if neither the primary pool nor fallback is writable,
 because every request must retain its generated report.
 
-Path traversal and symbolic links are rejected. Application-created directories
-use mode `2770` and stored files `0660`. Named and default POSIX ACLs give the
-project owner directory `rwx` and file `rw` access while retaining `b_profa`
-staff access. Reconciliation repairs these ACLs on existing pool projects.
-Facility storage manages traversal on the pool root; PPSV does not change that
-mount point. Never change these paths to `0777` or `0666`.
+Path traversal and symbolic links are rejected. Application-created project
+and category directories use mode `0777` and stored files `0666`, as in BCFMS.
+The application does not set per-project POSIX ACLs. Facility storage manages
+traversal on the pool root; PPSV does not change that mount point. The local
+fallback root remains restricted to the runtime account and its group.
 
 ## Pool outage and fallback
 

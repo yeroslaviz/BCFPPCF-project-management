@@ -20,7 +20,7 @@ Usage: verify_deployment.sh [--env FILE] [--skip-public]
                             [--role-user USER] [--role-technician USER]
                             [--role-admin USER]
 
-Runs local service, ownership, database, ACL, configuration, and timer checks.
+Runs local service, ownership, database, project-storage mode, configuration, and timer checks.
 Public checks use normal CA verification (never curl -k). Supply either a
 mode-0600 curl netrc with --netrc or an LDAP username with --ldap-user; in the
 latter mode curl prompts interactively for the password on each authenticated
@@ -79,9 +79,7 @@ umask 0077
 load_runtime_env "${ENV_FILE}"
 validate_runtime_paths
 require_command curl
-require_command getfacl
 require_command ss
-require_command setfacl
 require_command sqlite3
 require_command sha256sum
 
@@ -332,23 +330,9 @@ check_storage_writes() {
   local root="$1"
   local label="$2"
   local expected_group="$3"
-  local owner_acl_user="${4:-}"
   local probe="${root}/.ppsv-verify-$$"
-  if runuser -u "${APP_RUN_USER}" -- bash -c 'umask 0007; mkdir "$1" && chmod 2770 "$1" && : >"$1/probe" && chmod 0660 "$1/probe"' bash "${probe}"; then
+  if runuser -u "${APP_RUN_USER}" -- bash -c 'umask 0007; mkdir "$1" && chmod 0777 "$1" && : >"$1/probe" && chmod 0666 "$1/probe"' bash "${probe}"; then
     local directory_mode file_mode directory_group file_group directory_metadata file_metadata
-    if [[ -n "${owner_acl_user}" ]]; then
-      if [[ ! "${owner_acl_user}" =~ ^[A-Za-z0-9._-]+$ ]] || ! id "${owner_acl_user}" >/dev/null 2>&1; then
-        fail "project-owner ACL probe account is unsafe or unresolved: ${owner_acl_user:-missing}"
-      elif runuser -u "${APP_RUN_USER}" -- setfacl -m \
-          "u:${owner_acl_user}:rwx,m::rwx,d:u::rwx,d:u:${owner_acl_user}:rwx,d:g::rwx,d:m::rwx,d:o::---" "${probe}" && \
-          runuser -u "${APP_RUN_USER}" -- setfacl -m \
-          "u:${owner_acl_user}:rw-,m::rw-" "${probe}/probe" && \
-          runuser -u "${owner_acl_user}" -- bash -c 'test -r "$1" && test -w "$1"' bash "${probe}/probe"; then
-        pass "${owner_acl_user} can traverse and read/write a project-pool ACL probe"
-      else
-        fail "runtime account could not grant usable project-pool access to ${owner_acl_user}"
-      fi
-    fi
     if ! directory_metadata="$(runuser -u "${APP_RUN_USER}" -- stat -c '%a %G' "${probe}")" || \
        ! file_metadata="$(runuser -u "${APP_RUN_USER}" -- stat -c '%a %G' "${probe}/probe")"; then
       runuser -u "${APP_RUN_USER}" -- bash -c 'rm -f -- "$1/probe"; rmdir -- "$1"' bash "${probe}" 2>/dev/null || true
@@ -358,7 +342,7 @@ check_storage_writes() {
     read -r directory_mode directory_group <<<"${directory_metadata}"
     read -r file_mode file_group <<<"${file_metadata}"
     runuser -u "${APP_RUN_USER}" -- bash -c 'rm -f -- "$1/probe" && rmdir -- "$1"' bash "${probe}" || fail "runtime account could not remove ${label} probe"
-    [[ "${directory_mode}" == 2770 && "${file_mode}" == 660 ]] && pass "${label} creates 2770 directories and 0660 files" || fail "${label} created modes ${directory_mode}/${file_mode}, expected 2770/660"
+    [[ "${directory_mode}" == 777 && "${file_mode}" == 666 ]] && pass "${label} creates 0777 directories and 0666 files" || fail "${label} created modes ${directory_mode}/${file_mode}, expected 777/666"
     [[ "${directory_group}" == "${expected_group}" && "${file_group}" == "${expected_group}" ]] && pass "${label} children inherit group ${expected_group}" || fail "${label} child groups are ${directory_group}/${file_group}, expected ${expected_group}"
   else
     fail "runtime account cannot create files in ${label}: ${root}"
@@ -374,7 +358,7 @@ if validate_pool_destination; then
   fi
 fi
 
-check_storage_writes "${PPSV_POOL_ROOT}" "project pool" "${PPSV_POOL_GROUP}" "${ROLE_ADMIN}"
+check_storage_writes "${PPSV_POOL_ROOT}" "project pool" "${PPSV_POOL_GROUP}"
 check_storage_writes "${PPSV_FALLBACK_ROOT}" "fallback storage" "${APP_RUN_GROUP}"
 
 fallback_root_mode="$(stat -c '%a' "${PPSV_FALLBACK_ROOT}" 2>/dev/null || true)"

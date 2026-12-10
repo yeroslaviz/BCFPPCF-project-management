@@ -205,20 +205,18 @@ destination conflicts individually instead of overwriting them.
 
 ## Project owner cannot access the pool folder
 
-Inspect the root traversal policy and the named/default ACLs on the project:
+Check traversal and the project modes separately:
 
 ```bash
-sudo getfacl /fs/pool/pool-ppsvf-projects
-sudo getfacl /fs/pool/pool-ppsvf-projects/PPSV000004_yeroslaviz
-sudo -u yeroslaviz test -r \
-  /fs/pool/pool-ppsvf-projects/PPSV000004_yeroslaviz/reports/PPSV000004_yeroslaviz_submission.pdf
+sudo -u yeroslaviz bash -c 'cd "$1"' bash /fs/pool/pool-ppsvf-projects
+stat -c '%A %a %U:%G %n' /fs/pool/pool-ppsvf-projects/PPSV000006_yeroslaviz
+sudo -u yeroslaviz bash -c 'cd "$1"' bash /fs/pool/pool-ppsvf-projects/PPSV000006_yeroslaviz
 ```
 
-After deploying the ACL-aware release, run `ppsv-pool-reconcile.service` once
-to repair named/default ACLs on all tracked pool projects. If the project ACL
-is correct but the user still cannot traverse the pool root, ask the facility
-storage owner to provide the reviewed root traversal policy. Do not make the
-pool or project world-writable.
+New project directories are `0777` and new files are `0666`. Deployment does
+not rewrite all existing project files. Existing restricted paths need a
+separate, reviewed permission repair. The facility manages the pool root;
+PPSV never changes its permissions.
 
 If neither pool nor fallback is writable, submissions containing files are
 correctly rejected. Repair storage; never accept a record that silently loses

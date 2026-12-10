@@ -243,7 +243,7 @@ Stop and investigate instead of weakening the system if any of these occur:
 - TLS key, leaf certificate, SAN, expiry, or chain validation fails;
 - the VM is not the reviewed OS/architecture combination;
 - the project pool is not mounted;
-- the runtime account cannot create `2770` directories and `0660` files;
+- the runtime account cannot create `0777` project directories and `0666` files;
 - Apache is not the only public route to Shiny;
 - LDAP identity arrives through the Apache-canonicalized `auth_user` query
   string; cookies and client-supplied headers cannot select it;

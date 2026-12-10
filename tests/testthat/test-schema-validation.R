@@ -334,7 +334,7 @@ testthat::test_that("the PPSV app contains no legacy database or cost schema art
   testthat::expect_false(any(grepl("^/Users/|^[A-Za-z]:[/\\\\]", gitignore)))
 })
 
-testthat::test_that("production requirements and verification enforce project-owner ACLs", {
+testthat::test_that("deployment verifies shared project modes without ACL operations", {
   requirements <- paste(
     readLines(file.path(PPSV_TEST_REPO, "scripts", "check_requirements.sh"), warn = FALSE),
     collapse = "\n"
@@ -343,11 +343,7 @@ testthat::test_that("production requirements and verification enforce project-ow
     readLines(file.path(PPSV_TEST_REPO, "scripts", "verify_deployment.sh"), warn = FALSE),
     collapse = "\n"
   )
-  testthat::expect_match(requirements, "APT_PACKAGES=(\n  acl\n", fixed = TRUE)
-  testthat::expect_match(verifier, "setfacl -m", fixed = TRUE)
-  testthat::expect_match(
-    verifier,
-    "can traverse and read/write a project-pool ACL probe",
-    fixed = TRUE
-  )
+  testthat::expect_false(grepl("^  acl$", requirements))
+  testthat::expect_false(grepl("setfacl", verifier, fixed = TRUE))
+  testthat::expect_match(verifier, "creates 0777 directories and 0666 files", fixed = TRUE)
 })

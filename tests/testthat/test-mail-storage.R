@@ -288,24 +288,6 @@ testthat::test_that("every request creates a named pool folder and tracked submi
   testthat::expect_equal(rawToChar(readBin(report$absolute_path, "raw", n = 4L)), "%PDF")
 })
 
-testthat::test_that("project-owner ACLs grant inherited directory and file access", {
-  testthat::expect_equal(
-    ppsv_owner_acl_entries("Alice", directory = TRUE),
-    c(
-      "u:alice:rwx", "m::rwx", "d:u::rwx", "d:u:alice:rwx",
-      "d:g::rwx", "d:m::rwx", "d:o::---"
-    )
-  )
-  testthat::expect_equal(
-    ppsv_owner_acl_entries("Alice", directory = FALSE),
-    c("u:alice:rw-", "m::rw-")
-  )
-  testthat::expect_error(
-    ppsv_owner_acl_entries("unsafe:user", directory = TRUE),
-    class = "ppsv_authentication_error"
-  )
-})
-
 testthat::test_that("failed messages retain exact retry timing and admin retry is enforced", {
   ctx <- ppsv_test_context("service_reply_to", direct_ack = FALSE)
   user <- ppsv_test_user(ctx, "alice")
@@ -623,7 +605,7 @@ testthat::test_that("fallback reconciliation is checksum-safe and preserves sour
   )
 })
 
-testthat::test_that("stored files and directories use private modes", {
+testthat::test_that("project files and directories use the requested shared modes", {
   testthat::skip_on_os("windows")
   ctx <- ppsv_test_context()
   user <- ppsv_test_user(ctx, "alice")
@@ -639,16 +621,15 @@ testthat::test_that("stored files and directories use private modes", {
     "SELECT absolute_path FROM request_files WHERE request_id=? AND category='inputs'",
     list(request$id)
   )$absolute_path[[1L]]
-  testthat::expect_equal(as.character(file.info(stored)$mode), "660")
-  testthat::expect_equal(as.character(file.info(dirname(stored))$mode), "770")
-  testthat::expect_equal(as.character(file.info(dirname(dirname(stored)))$mode), "770")
+  testthat::expect_equal(as.character(file.info(stored)$mode), "666")
+  testthat::expect_equal(as.character(file.info(dirname(stored))$mode), "777")
+  testthat::expect_equal(as.character(file.info(dirname(dirname(stored)))$mode), "777")
   testthat::expect_equal(as.character(file.info(dirname(ctx$config$db_file))$mode), "700")
   testthat::expect_equal(as.character(file.info(ctx$config$db_file)$mode), "600")
 
-  # file.info omits special permission bits. On Linux CI, assert setgid using
-  # stat as well; macOS development sandboxes commonly strip that bit.
+  # Verify the full directory mode on Linux as well.
   if (identical(Sys.info()[["sysname"]], "Linux") && nzchar(Sys.which("stat"))) {
     directory_mode <- system2("stat", c("-c", "%a", dirname(stored)), stdout = TRUE)
-    testthat::expect_equal(directory_mode, "2770")
+    testthat::expect_equal(directory_mode, "777")
   }
 })

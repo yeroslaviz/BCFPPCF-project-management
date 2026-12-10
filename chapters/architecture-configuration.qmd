@@ -162,7 +162,7 @@ matrix](https://docs.posit.co/platform-support.html) and [Shiny Server
 guidance](https://docs.posit.co/shiny-server/). If the combination is not
 supported, stop instead of proceeding partially.
 
-## File ownership and ACLs
+## File ownership and pool access
 
 The application runs as `ppsvf-shiny-user` with primary group `b_profa`. This
 matches the technician pool-access group, but it does not grant application
@@ -182,15 +182,12 @@ cannot edit request data through the database or read backup archives directly.
 The top-level data directory is root-owned and group-read-only (`0750`), and
 the R dependency cache is app-owned with mode `0700`.
 
-Pool and fallback request directories use mode `2770`; stored files use
-`0660`. On the primary pool, the application also gives the request owner's
-resolved LDAP/NSS account `rwx` on the project and category directories and
-`rw` on files. Default ACLs propagate that owner access to later files while
-the owning group remains `b_profa` for facility staff.
+Pool and fallback project/category directories use mode `0777`; stored files
+use `0666`, matching BCFMS. The protected fallback root remains `2770`, and
+the facility controls access to the primary pool root. The application does
+not set per-project POSIX ACLs.
 
 Provisioning does not change ownership, mode, or ACLs on the facility pool
 root. That root must separately permit project owners to traverse to their
-named directories; the deployment ACL probe verifies this with the configured
-administrator account. Facility root permissions remain storage-owner policy.
-Do not use `0777`, `0666`, or make the application user a privileged login
-account.
+named directories. Facility root permissions remain storage-owner policy.
+Do not make the application user a privileged login account.
