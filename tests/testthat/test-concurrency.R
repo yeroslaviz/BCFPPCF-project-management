@@ -71,7 +71,7 @@ testthat::test_that("request, sequence, file, history, and outbox roll back toge
   )
   for (table in c(
     "requests", "inquiries", "protein_submissions", "request_files",
-    "status_history", "mail_outbox", "mail_attempts"
+    "status_history", "request_edit_history", "mail_outbox", "mail_attempts"
   )) {
     testthat::expect_equal(
       ppsv_db_query(ctx, paste("SELECT count(*) AS n FROM", table))$n,
@@ -79,6 +79,7 @@ testthat::test_that("request, sequence, file, history, and outbox roll back toge
       info = table
     )
   }
+
   testthat::expect_equal(
     ppsv_db_query(ctx, "SELECT next_value FROM sequence_counters WHERE name='request'")$next_value,
     1L
@@ -92,4 +93,28 @@ testthat::test_that("request, sequence, file, history, and outbox roll back toge
   DBI::dbDisconnect(con)
   created <- create_request(ppsv_valid_inquiry_payload(), user = owner, ctx = ctx)
   testthat::expect_equal(created$request_code, "PPSV000001")
+})
+
+testthat::test_that("failed edit-history write rolls back the request edit", {
+  ctx <- ppsv_test_context()
+  owner <- ppsv_test_user(ctx, "alice")
+  request <- create_request(ppsv_valid_service_payload(), user = owner, ctx = ctx)
+  con <- ppsv_db_connect(ctx$config)
+  DBI::dbExecute(
+    con,
+    paste(
+      "CREATE TRIGGER test_fail_edit_history BEFORE INSERT ON request_edit_history",
+      "BEGIN SELECT RAISE(ABORT,'forced edit history failure'); END"
+    )
+  )
+  DBI::dbDisconnect(con)
+
+  testthat::expect_error(
+    update_request(request$request_code, list(protein_name = "Unsaved revision"), user = owner, ctx = ctx),
+    "forced edit history failure"
+  )
+  unchanged <- get_request(request$request_code, owner, ctx)
+  testthat::expect_equal(unchanged$protein_name, request$protein_name)
+  testthat::expect_equal(unchanged$updated_at, request$updated_at)
+  testthat::expect_equal(nrow(unchanged$edit_history), 0L)
 })

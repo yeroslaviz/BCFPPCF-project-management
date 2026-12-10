@@ -102,6 +102,14 @@ ppsv_request_detail_from_connection <- function(con, row) {
     "SELECT old_status,new_status,note,changed_by,changed_at FROM status_history WHERE request_id=? ORDER BY id",
     params = list(request_id)
   )
+  result$edit_history <- DBI::dbGetQuery(
+    con,
+    paste(
+      "SELECT changed_fields,changed_by,changed_at FROM request_edit_history",
+      "WHERE request_id=? ORDER BY id"
+    ),
+    params = list(request_id)
+  )
   result$files <- DBI::dbGetQuery(
     con,
     paste(

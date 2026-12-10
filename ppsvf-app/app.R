@@ -1324,7 +1324,7 @@ server <- function(input, output, session) {
       uiOutput("staff_controls"),
       tags$div(
         class = "detail-grid",
-        tags$section(class = "content-card", tags$div(class = "card-heading", tags$div(tags$h2("Status history"), tags$p("A complete audit trail of progress updates."))), tableOutput("status_history_table")),
+        tags$section(class = "content-card", tags$div(class = "card-heading", tags$div(tags$h2("Activity history"), tags$p("Request edits and status changes in chronological order."))), tableOutput("activity_history_table")),
         tags$section(class = "content-card", tags$div(class = "card-heading", tags$div(tags$h2("Files"), tags$p("Inputs, results, and reports associated with this request."))), uiOutput("file_controls"), tableOutput("files_table"))
       ),
       tags$section(class = "content-card", tags$div(class = "card-heading", tags$div(tags$h2("Mail delivery"), tags$p("Submission, acknowledgement, and project acceptance attempts are recorded here."))), uiOutput("mail_controls"), tags$div(class = "mail-table-scroll", tableOutput("request_mail_table")))
@@ -1511,19 +1511,56 @@ server <- function(input, output, session) {
     }
   )
 
-  status_history_data <- reactive({
+  activity_history_data <- reactive({
     detail <- selected_request()
-    if (is.null(detail)) return(data.frame())
+    empty <- data.frame(When = character(), Event = character(), Details = character(), By = character())
+    if (is.null(detail)) return(empty)
     history <- record_list(detail)$status_history %||% record_list(detail)$history
-    if (is.null(history)) return(data.frame())
+    edits <- record_list(detail)$edit_history
+    if (is.null(history)) history <- data.frame()
+    if (is.null(edits)) edits <- data.frame()
     if (!is.data.frame(history)) history <- as.data.frame(history, stringsAsFactors = FALSE)
-    history
+    if (!is.data.frame(edits)) edits <- as.data.frame(edits, stringsAsFactors = FALSE)
+    rows <- list()
+    priorities <- integer()
+    for (index in seq_len(nrow(history))) {
+      old <- trim_scalar(history$old_status[[index]])
+      new <- trim_scalar(history$new_status[[index]])
+      note <- trim_scalar(history$note[[index]])
+      detail_text <- if (nzchar(old)) paste(old, "→", new) else "Request created"
+      if (nzchar(note)) detail_text <- paste(detail_text, note, sep = " — ")
+      rows[[length(rows) + 1L]] <- data.frame(
+        When = trim_scalar(history$changed_at[[index]]),
+        Event = if (nzchar(old)) "Status changed" else "Submitted",
+        Details = detail_text,
+        By = trim_scalar(history$changed_by[[index]]),
+        stringsAsFactors = FALSE
+      )
+      priorities <- c(priorities, if (nzchar(old)) 2L else 0L)
+    }
+    for (index in seq_len(nrow(edits))) {
+      fields <- strsplit(trim_scalar(edits$changed_fields[[index]]), ",", fixed = TRUE)[[1L]]
+      labels <- vapply(fields, function(field) {
+        if (field %in% names(display_labels)) unname(display_labels[[field]]) else gsub("_", " ", field)
+      }, character(1L))
+      rows[[length(rows) + 1L]] <- data.frame(
+        When = trim_scalar(edits$changed_at[[index]]),
+        Event = "Request edited",
+        Details = paste(labels, collapse = ", "),
+        By = trim_scalar(edits$changed_by[[index]]),
+        stringsAsFactors = FALSE
+      )
+      priorities <- c(priorities, 1L)
+    }
+    if (!length(rows)) return(empty)
+    activity <- do.call(rbind, rows)
+    activity[order(activity$When, priorities, seq_len(nrow(activity))), , drop = FALSE]
   })
 
-  output$status_history_table <- renderTable({
-    history <- status_history_data()
-    if (nrow(history) == 0L) return(data.frame(Message = "No status events recorded."))
-    history
+  output$activity_history_table <- renderTable({
+    activity <- activity_history_data()
+    if (nrow(activity) == 0L) return(data.frame(Message = "No activity recorded."))
+    activity
   }, striped = TRUE, hover = TRUE, na = "—")
 
   files_data <- reactive({

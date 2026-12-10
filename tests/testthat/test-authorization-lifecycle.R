@@ -159,6 +159,42 @@ testthat::test_that("owner edits round-trip Unicode and multiline values without
   testthat::expect_equal(inquiry_edit$inquiry_subject, inquiry$inquiry_subject)
 })
 
+testthat::test_that("activity records only changed request fields and preserves status history", {
+  ctx <- ppsv_test_context()
+  owner <- ppsv_test_user(ctx, "alice")
+  staff <- ppsv_test_user(ctx, "grzejszc")
+  request <- create_request(ppsv_valid_service_payload(), user = owner, ctx = ctx)
+
+  unchanged <- update_request(
+    request$request_code, list(protein_name = request$protein_name), user = owner, ctx = ctx
+  )
+  testthat::expect_equal(nrow(unchanged$edit_history), 0L)
+  testthat::expect_equal(unchanged$updated_at, request$updated_at)
+  testthat::expect_false(nzchar(ppsv_scalar(unchanged$content_edited_at)))
+
+  edited <- update_request(
+    request$request_code,
+    list(protein_name = "Revised protein", amount_required_mg = 3.5),
+    user = owner, ctx = ctx
+  )
+  testthat::expect_equal(nrow(edited$edit_history), 1L)
+  testthat::expect_equal(edited$edit_history$changed_fields[[1L]], "protein_name,amount_required_mg")
+  testthat::expect_equal(edited$edit_history$changed_by[[1L]], owner$username)
+  testthat::expect_equal(edited$edit_history$changed_at[[1L]], edited$content_edited_at)
+  testthat::expect_equal(nrow(edited$status_history), 1L)
+
+  updated <- update_status(request$request_code, "Under review", user = staff, ctx = ctx)
+  testthat::expect_equal(nrow(updated$edit_history), 1L)
+  testthat::expect_equal(nrow(updated$status_history), 2L)
+
+  inquiry <- create_request(ppsv_valid_inquiry_payload(), user = owner, ctx = ctx)
+  inquiry <- update_request(
+    inquiry$request_code, list(inquiry_message = "A revised question"), user = staff, ctx = ctx
+  )
+  testthat::expect_equal(inquiry$edit_history$changed_fields[[1L]], "inquiry_message")
+  testthat::expect_equal(inquiry$edit_history$changed_by[[1L]], staff$username)
+})
+
 testthat::test_that("staff may select every exact status and every change is audited", {
   ctx <- ppsv_test_context()
   owner <- ppsv_test_user(ctx, "alice")

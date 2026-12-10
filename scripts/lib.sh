@@ -342,14 +342,18 @@ verify_sqlite_backup() {
   [[ -z "${foreign_keys}" ]] || die "SQLite foreign-key check failed for ${database}: ${foreign_keys}"
   schema_version="$(sqlite3 -readonly "${database_uri}" 'SELECT COALESCE(MAX(version),0) FROM schema_migrations;' 2>/dev/null || true)"
   case "${schema_version}" in
-    1|2|3|4|5|6) ;;
-    *) die "Expected a supported PPSV schema version (1 through 6) in ${database}; found ${schema_version:-none}." ;;
+    1|2|3|4|5|6|7) ;;
+    *) die "Expected a supported PPSV schema version (1 through 7) in ${database}; found ${schema_version:-none}." ;;
   esac
   table_count="$(sqlite3 -readonly "${database_uri}" "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('users','service_modules','requests','protein_submissions','inquiries','request_files','status_history','mail_outbox','mail_attempts');" 2>/dev/null || true)"
   [[ "${table_count}" == 9 ]] || die "Required PPSV tables are missing from ${database}."
-  if [[ "${schema_version}" == 4 || "${schema_version}" == 5 || "${schema_version}" == 6 ]]; then
+  if [[ "${schema_version}" == 4 || "${schema_version}" == 5 || "${schema_version}" == 6 || "${schema_version}" == 7 ]]; then
     table_count="$(sqlite3 -readonly "${database_uri}" "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='mail_attachments';" 2>/dev/null || true)"
     [[ "${table_count}" == 1 ]] || die "PPSV mail attachments table is missing from ${database}."
+  fi
+  if [[ "${schema_version}" == 7 ]]; then
+    table_count="$(sqlite3 -readonly "${database_uri}" "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='request_edit_history';" 2>/dev/null || true)"
+    [[ "${table_count}" == 1 ]] || die "PPSV request edit history table is missing from ${database}."
   fi
 }
 

@@ -388,6 +388,28 @@ ppsv_apply_migration_v6 <- function(con) {
   )
 }
 
+ppsv_apply_migration_v7 <- function(con) {
+  DBI::dbExecute(
+    con,
+    "CREATE TABLE request_edit_history (
+       id INTEGER PRIMARY KEY AUTOINCREMENT,
+       request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE RESTRICT,
+       changed_fields TEXT NOT NULL CHECK (length(changed_fields) > 0),
+       changed_by TEXT NOT NULL REFERENCES users(username) COLLATE NOCASE,
+       changed_at TEXT NOT NULL
+     )"
+  )
+  DBI::dbExecute(
+    con,
+    "CREATE INDEX idx_request_edit_history_request ON request_edit_history(request_id, changed_at)"
+  )
+  DBI::dbExecute(
+    con,
+    "INSERT INTO schema_migrations(version, applied_at) VALUES (7, ?)",
+    params = list(ppsv_now())
+  )
+}
+
 ppsv_seed_reference_data <- function(con) {
   module_sql <- paste(
     "INSERT INTO service_modules(slug,name,description,url,display_order,active)",
@@ -492,6 +514,10 @@ ppsv_initialize_database <- function(config = ppsv_config(), reset = FALSE) {
     if (identical(as.integer(version), 5L)) {
       ppsv_apply_migration_v6(con)
       version <- 6L
+    }
+    if (identical(as.integer(version), 6L)) {
+      ppsv_apply_migration_v7(con)
+      version <- 7L
     }
     if (!identical(as.integer(version), PPSV_SCHEMA_VERSION)) {
       stop("Unsupported PPSV database schema version: ", version, call. = FALSE)

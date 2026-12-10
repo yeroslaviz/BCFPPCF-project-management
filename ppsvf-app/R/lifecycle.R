@@ -175,6 +175,18 @@ ppsv_update_request_detail <- function(con, request_id, payload) {
   }
 }
 
+ppsv_changed_request_fields <- function(current, normalized) {
+  fields <- if (identical(normalized$request_kind, "inquiry")) {
+    c(PPSV_INQUIRY_CONTACT_FIELDS, "related_service_module_slug", "inquiry_subject", "inquiry_message")
+  } else {
+    c(PPSV_REQUIRED_CONTACT_FIELDS, "service_module_slug",
+      PPSV_REQUIRED_PROTEIN_FIELDS, PPSV_OPTIONAL_PROTEIN_FIELDS)
+  }
+  fields[vapply(fields, function(field) {
+    !identical(ppsv_scalar(current[[field]]), ppsv_scalar(normalized[[field]]))
+  }, logical(1L))]
+}
+
 update_request <- function(id, payload, user, ctx = ppsv_default_context()) {
   current <- get_request(id, user, ctx)
   con <- ppsv_db_connect(ctx$config)
@@ -192,35 +204,53 @@ update_request <- function(id, payload, user, ctx = ppsv_default_context()) {
     merged, list(research_group = merged$research_group), ctx$config, current = current
   )
   normalized <- ppsv_validate_request_payload(merged, existing_uniprot_id = current$uniprot_id)
-  email_verified <- if (identical(user$username, current$owner_username)) {
-    as.integer(user$ldap_email_verified %||% 0L)
-  } else {
-    as.integer(current$contact_email_verified %||% 0L)
-  }
-  name_verified <- if (identical(user$username, current$owner_username)) {
-    as.integer(user$ldap_name_verified %||% 0L)
-  } else {
-    as.integer(current$contact_name_verified %||% 0L)
-  }
   ppsv_db_transaction(con, {
     row <- ppsv_resolve_request_row(con, id)
     ppsv_require(user, "edit_request", row)
-    module <- if (normalized$request_kind == "service") normalized$service_module_slug else NA_character_
-    billing <- if (normalized$request_kind == "service") normalized$billing_code else NA_character_
-    edited_at <- ppsv_now()
-    DBI::dbExecute(
-      con,
-      paste(
-        "UPDATE requests SET service_module_slug=?,contact_name=?,contact_email=?,",
-        "contact_email_verified=?,contact_name_verified=?,research_group=?,phone=?,billing_code=?,",
-        "updated_at=?,content_edited_at=? WHERE id=?"
-      ),
-      params = list(
-        module, normalized$contact_name, normalized$contact_email, email_verified, name_verified,
-        normalized$research_group, normalized$phone, billing, edited_at, edited_at, row$id[[1L]]
+    latest <- ppsv_request_detail_from_connection(con, row)
+    changed_fields <- ppsv_changed_request_fields(latest, normalized)
+    email_verified <- if (identical(user$username, latest$owner_username)) {
+      as.integer(user$ldap_email_verified %||% 0L)
+    } else {
+      as.integer(latest$contact_email_verified %||% 0L)
+    }
+    name_verified <- if (identical(user$username, latest$owner_username)) {
+      as.integer(user$ldap_name_verified %||% 0L)
+    } else {
+      as.integer(latest$contact_name_verified %||% 0L)
+    }
+    verification_changed <- !identical(as.integer(latest$contact_email_verified), email_verified) ||
+      !identical(as.integer(latest$contact_name_verified), name_verified)
+    if (length(changed_fields) || verification_changed) {
+      module <- if (normalized$request_kind == "service") normalized$service_module_slug else NA_character_
+      billing <- if (normalized$request_kind == "service") normalized$billing_code else NA_character_
+      edited_at <- ppsv_now()
+      content_edited_at <- if (length(changed_fields)) edited_at else latest$content_edited_at
+      DBI::dbExecute(
+        con,
+        paste(
+          "UPDATE requests SET service_module_slug=?,contact_name=?,contact_email=?,",
+          "contact_email_verified=?,contact_name_verified=?,research_group=?,phone=?,billing_code=?,",
+          "updated_at=?,content_edited_at=? WHERE id=?"
+        ),
+        params = list(
+          module, normalized$contact_name, normalized$contact_email, email_verified, name_verified,
+          normalized$research_group, normalized$phone, billing, edited_at,
+          ppsv_db_value(content_edited_at), row$id[[1L]]
+        )
       )
-    )
-    ppsv_update_request_detail(con, row$id[[1L]], normalized)
+      if (length(changed_fields)) {
+        ppsv_update_request_detail(con, row$id[[1L]], normalized)
+        DBI::dbExecute(
+          con,
+          paste(
+            "INSERT INTO request_edit_history(request_id,changed_fields,changed_by,changed_at)",
+            "VALUES (?,?,?,?)"
+          ),
+          params = list(row$id[[1L]], paste(changed_fields, collapse = ","), user$username, edited_at)
+        )
+      }
+    }
   }, immediate = TRUE)
   get_request(id, user, ctx)
 }

@@ -1,6 +1,6 @@
 testthat::test_that("fresh schema, migrations, seeds, and vocabulary are exact", {
   ctx <- ppsv_test_context()
-  testthat::expect_equal(ppsv_db_query(ctx, "SELECT version FROM schema_migrations ORDER BY version")$version, 1:6)
+  testthat::expect_equal(ppsv_db_query(ctx, "SELECT version FROM schema_migrations ORDER BY version")$version, 1:7)
   modules <- list_service_modules(ctx = ctx)
   expected_modules <- data.frame(
     slug = c(
@@ -50,9 +50,11 @@ testthat::test_that("fresh schema, migrations, seeds, and vocabulary are exact",
   )
   con <- ppsv_db_connect(ctx$config)
   columns <- DBI::dbListFields(con, "requests")
+  tables <- DBI::dbListTables(con)
   DBI::dbDisconnect(con)
   testthat::expect_false(any(grepl("cost|price|invoice", columns, ignore.case = TRUE)))
   testthat::expect_true("content_edited_at" %in% columns)
+  testthat::expect_true("request_edit_history" %in% tables)
 })
 
 testthat::test_that("supported prior schemas migrate transactionally without losing requests", {
@@ -101,7 +103,7 @@ testthat::test_that("supported prior schemas migrate transactionally without los
   testthat::expect_equal(migrated$message, "Migration payload")
   testthat::expect_equal(
     ppsv_db_query(list(config = cfg), "SELECT version FROM schema_migrations ORDER BY version")$version,
-    1:6
+    1:7
   )
 
   con <- ppsv_db_connect(cfg)

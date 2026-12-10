@@ -233,7 +233,7 @@ testthat::test_that("Shiny test mode renders conditional service and inquiry for
     detail_layout <- output$active_page_ui$html
     position <- function(id) regexpr(paste0('id="', id, '"'), detail_layout, fixed = TRUE)[[1L]]
     testthat::expect_true(position("request_action_bar") < position("staff_controls"))
-    testthat::expect_true(position("staff_controls") < position("status_history_table"))
+    testthat::expect_true(position("staff_controls") < position("activity_history_table"))
     refresh_requests()
     table <- request_table_view(requests_data())
     testthat::expect_equal(
@@ -246,5 +246,19 @@ testthat::test_that("Shiny test mode renders conditional service and inquiry for
     testthat::expect_equal(table$Technician, "Unassigned")
     testthat::expect_equal(table$Created, app_env$field_value(saved, "created_at"))
     testthat::expect_equal(request_row_colours(requests_data()), "#E3D7C8")
+    update_request(
+      saved$request_code, list(inquiry_subject = "Revised inquiry"),
+      user = identity(), ctx = app_env$app_context
+    )
+    refresh_detail()
+    session$flushReact()
+    activity <- output$activity_history_table
+    testthat::expect_match(activity, "Submitted", fixed = TRUE)
+    testthat::expect_match(activity, "Request edited", fixed = TRUE)
+    testthat::expect_match(activity, "Subject", fixed = TRUE)
+    testthat::expect_true(
+      regexpr("Submitted", activity, fixed = TRUE)[[1L]] <
+        regexpr("Request edited", activity, fixed = TRUE)[[1L]]
+    )
   })
 })
