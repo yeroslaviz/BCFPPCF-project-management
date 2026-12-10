@@ -16,11 +16,46 @@ accept_request <- function(id, message = NULL, recipient = NULL, user,
                            ctx = ppsv_default_context()) {
   con <- ppsv_db_connect(ctx$config)
   on.exit(DBI::dbDisconnect(con), add = TRUE)
+  report_path <- tempfile("ppsv-accepted-report-", fileext = ".pdf")
+  staged_report <- NULL
+  prior_report_backup <- ""
+  prior_report_path <- ""
+  project_created <- FALSE
+  project_code <- ""
+  project_owner <- ""
+  completed <- FALSE
+  on.exit({
+    if (!completed) {
+      if (!is.null(staged_report)) ppsv_cleanup_staged_uploads(staged_report)
+      if (nzchar(prior_report_backup) && file.exists(prior_report_backup) && nzchar(prior_report_path)) {
+        file.copy(prior_report_backup, prior_report_path, overwrite = TRUE, copy.mode = FALSE)
+        Sys.chmod(prior_report_path, mode = "0666", use_umask = FALSE)
+      }
+      if (project_created) {
+        ppsv_cleanup_empty_project_directory(ctx$config$pool_root, project_code, project_owner)
+      }
+    }
+    unlink(c(report_path, prior_report_backup)[nzchar(c(report_path, prior_report_backup))])
+  }, add = TRUE)
 
   ppsv_db_transaction(con, {
     actor <- ppsv_actor_from_connection(con, user)
     row <- ppsv_resolve_request_row(con, id)
     ppsv_require(actor, "accept_request", row)
+    if (!identical(row$current_status[[1L]], "Accepted")) {
+      ppsv_abort("Set the project status to Accepted before sending the acceptance confirmation.", "ppsv_validation_error")
+    }
+    if (!nzchar(ppsv_trim(row$assignee_username[[1L]]))) {
+      ppsv_abort("Assign a technician before sending the acceptance confirmation.", "ppsv_validation_error")
+    }
+    assigned <- DBI::dbGetQuery(
+      con, "SELECT active FROM users WHERE username=?",
+      params = list(row$assignee_username[[1L]])
+    )
+    if (!nrow(assigned) || assigned$active[[1L]] != 1L ||
+        !identical(ppsv_role_for_username(row$assignee_username[[1L]]), "technician")) {
+      ppsv_abort("The assigned technician must be an active PPSV technician.", "ppsv_validation_error")
+    }
     settings <- ppsv_mail_settings(config = ctx$config)
     if (identical(settings$mode, "disabled")) {
       ppsv_abort("Mail delivery is disabled; acceptance confirmation cannot be queued.", "ppsv_validation_error")
@@ -49,6 +84,36 @@ accept_request <- function(id, message = NULL, recipient = NULL, user,
       ppsv_abort("Enter acceptance message text rather than a server file path.", "ppsv_validation_error")
     }
 
+    if (!ppsv_pool_root_usable(ctx$config)) {
+      ppsv_abort("The project pool is unavailable; acceptance requires a stored pool report.", "ppsv_storage_error")
+    }
+    pending <- DBI::dbGetQuery(
+      con,
+      "SELECT count(*) AS n FROM request_files WHERE request_id=? AND storage_location='fallback' AND archived_at IS NULL",
+      params = list(request$id)
+    )$n[[1L]]
+    if (pending > 0L) {
+      ppsv_abort("Reconcile pending files into the project pool before acceptance.", "ppsv_storage_error")
+    }
+    project_code <- request$request_code
+    project_owner <- request$owner_username
+    project_dir <- file.path(ctx$config$pool_root, ppsv_project_folder_name(project_code, project_owner))
+    project_created <- !dir.exists(project_dir)
+    ppsv_prepare_project_directories(ctx$config$pool_root, project_code, project_owner)
+
+    module_slug <- if (identical(request$request_kind, "service")) {
+      request$service_module_slug
+    } else request$related_service_module_slug
+    module <- if (nzchar(ppsv_trim(module_slug))) DBI::dbGetQuery(
+      con, "SELECT name,description,url FROM service_modules WHERE slug=?",
+      params = list(module_slug)
+    ) else NULL
+    ppsv_write_request_pdf(
+      request = request, details = request,
+      files = request$files[request$files$category != "reports", , drop = FALSE],
+      module = module, file = report_path,
+      logo_path = ctx$config$logo_path, public_url = ctx$config$public_url
+    )
     report_name <- ppsv_submission_report_name(
       request$request_code, request$owner_username
     )
@@ -61,27 +126,55 @@ accept_request <- function(id, message = NULL, recipient = NULL, user,
       ),
       params = list(request$id, report_name)
     )
-    if (nrow(report) != 1L) {
+    if (nrow(report) > 1L) {
       ppsv_abort(
-        "The stored submission PDF is unavailable or ambiguous; acceptance cannot be queued.",
+        "The stored submission PDF is ambiguous; acceptance cannot be queued.",
         "ppsv_storage_error"
       )
     }
-    ppsv_validate_stored_path(
-      report$absolute_path[[1L]], report$storage_location[[1L]],
-      ctx$config, report$sha256[[1L]]
+    if (nrow(report)) {
+      if (!identical(report$storage_location[[1L]], "pool")) {
+        ppsv_abort("Reconcile the existing report into the project pool before acceptance.", "ppsv_storage_error")
+      }
+      prior_report_path <- ppsv_validate_stored_path(
+        report$absolute_path[[1L]], "pool", ctx$config, report$sha256[[1L]]
+      )
+      prior_report_backup <- tempfile("ppsv-prior-report-", fileext = ".pdf")
+      if (!file.copy(prior_report_path, prior_report_backup, overwrite = FALSE, copy.mode = FALSE)) {
+        ppsv_abort("Could not preserve the previous report during acceptance.", "ppsv_storage_error")
+      }
+      if (!file.copy(report_path, prior_report_path, overwrite = TRUE, copy.mode = FALSE)) {
+        ppsv_abort("Could not update the accepted project report.", "ppsv_storage_error")
+      }
+      Sys.chmod(prior_report_path, mode = "0666", use_umask = FALSE)
+      DBI::dbExecute(
+        con, "UPDATE request_files SET size_bytes=?,sha256=? WHERE id=?",
+        params = list(as.numeric(file.info(prior_report_path)$size),
+                      digest::digest(file = prior_report_path, algo = "sha256", serialize = FALSE),
+                      report$id[[1L]])
+      )
+      file_id <- report$id[[1L]]
+    } else {
+      staged_report <- ppsv_store_uploads(
+        project_code, project_owner,
+        list(datapath = report_path, name = report_name, type = "application/pdf"),
+        "reports", actor$username, ctx$config,
+        stored_names = report_name, enforce_limit = FALSE
+      )
+      if (!identical(staged_report$storage_location[[1L]], "pool")) {
+        ppsv_abort("The report could not be stored in the project pool.", "ppsv_storage_error")
+      }
+      ppsv_insert_file_records(con, request$id, staged_report)
+      file_id <- DBI::dbGetQuery(con, "SELECT last_insert_rowid() AS id")$id[[1L]]
+    }
+    DBI::dbExecute(
+      con, "UPDATE requests SET storage_state='pool',updated_at=? WHERE id=?",
+      params = list(ppsv_now(), request$id)
     )
-    file_id <- report$id[[1L]]
 
     now <- ppsv_now()
-    if (!identical(request$current_status, "Accepted")) {
-      DBI::dbExecute(
-        con, "UPDATE requests SET current_status='Accepted',updated_at=? WHERE id=?",
-        params = list(now, request$id)
-      )
-    }
-    # Record who approved this message even if staff had already selected the
-    # Accepted status without sending a confirmation.
+    # Record who approved the confirmation after staff explicitly selected
+    # Accepted through the status control.
     DBI::dbExecute(
       con,
       paste("INSERT INTO status_history(request_id,old_status,new_status,note,changed_by,changed_at)",
@@ -101,5 +194,6 @@ accept_request <- function(id, message = NULL, recipient = NULL, user,
       params = list(outbox_id, file_id)
     )
   }, immediate = TRUE)
+  completed <- TRUE
   get_request(id, user, ctx)
 }

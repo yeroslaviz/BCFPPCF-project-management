@@ -1569,6 +1569,8 @@ server <- function(input, output, session) {
     can_assign <- can_do("assign_request", detail)
     can_archive <- can_do("archive_request", detail)
     can_accept <- can_do("accept_request", detail)
+    acceptance_ready <- identical(field_value(detail, "current_status"), "Accepted") &&
+      nzchar(field_value(detail, "assignee_username"))
     mail <- record_list(detail)$mail
     acceptance_exists <- is.data.frame(mail) && "message_kind" %in% names(mail) &&
       any(mail$message_kind == "acceptance", na.rm = TRUE)
@@ -1580,7 +1582,7 @@ server <- function(input, output, session) {
     staff_choices <- character()
     if (nrow(staff_data()) > 0L) {
       staff <- staff_data()
-      if ("role" %in% names(staff)) staff <- staff[tolower(as.character(staff$role)) %in% c("technician", "admin"), , drop = FALSE]
+      if ("role" %in% names(staff)) staff <- staff[tolower(as.character(staff$role)) == "technician", , drop = FALSE]
       if ("active" %in% names(staff)) staff <- staff[as.logical(staff$active), , drop = FALSE]
       username_col <- intersect(c("username", "ldap_username"), names(staff))
       display_col <- intersect(c("display_name", "name", "username"), names(staff))
@@ -1597,13 +1599,17 @@ server <- function(input, output, session) {
           tags$h3("Project acceptance"),
           tags$p(if (acceptance_exists) {
             "An acceptance confirmation has already been queued. See its status in the delivery log."
+          } else if (!nzchar(field_value(detail, "assignee_username"))) {
+            "Assign a technician before accepting this project."
+          } else if (!identical(field_value(detail, "current_status"), "Accepted")) {
+            "Set the project status to Accepted before sending the confirmation."
           } else if (!nzchar(acceptance_recipient)) {
             "The requester needs a verified LDAP email address before an acceptance confirmation can be sent."
           } else {
-            "Review the message, accept the project, and send the requester a PDF report."
+            "Review the message and send the requester the report generated for the accepted project."
           })
         ),
-        if (!acceptance_exists && nzchar(acceptance_recipient)) actionButton(
+        if (!acceptance_exists && acceptance_ready && nzchar(acceptance_recipient)) actionButton(
           "review_acceptance", "Accept and send confirmation", class = "btn btn-primary"
         )
       ),
@@ -1619,7 +1625,7 @@ server <- function(input, output, session) {
       ),
       if (can_assign) tags$div(
         class = "staff-action-row",
-        tags$div(class = "staff-action-copy", tags$h3("Assignment"), tags$p("Assign a technician or administrator.")),
+        tags$div(class = "staff-action-copy", tags$h3("Assignment"), tags$p("Assign a technician before confirming acceptance.")),
         tags$div(
           class = "staff-action-inputs",
           selectInput("new_assignee", "Assignee", choices = c("Unassigned" = "", staff_choices), selected = field_value(detail, "assignee_username")),
@@ -1651,7 +1657,7 @@ server <- function(input, output, session) {
           value = backend_call("ppsv_format_acceptance", request = record_list(detail)),
           width = "100%", rows = 12
         ),
-        tags$p("The stored submission PDF from the project's reports folder will be attached to this email."),
+        tags$p("A PDF report will be generated in the project's pool folder and attached to this email."),
         easyClose = FALSE,
         footer = tagList(
           modalButton("Cancel"),

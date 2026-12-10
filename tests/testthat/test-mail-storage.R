@@ -268,12 +268,18 @@ testthat::test_that("manually entered contact identity remains marked unverified
   testthat::expect_equal(request$contact_email_verified, 0L)
 })
 
-testthat::test_that("every request creates a named pool folder and tracked submission report", {
-  ctx <- ppsv_test_context()
+testthat::test_that("acceptance creates a named pool folder and tracked submission report", {
+  ctx <- ppsv_test_context("service_reply_to")
   owner <- ppsv_test_user(ctx, "alice")
+  staff <- ppsv_test_user(ctx, "grzejszc")
   request <- create_request(ppsv_valid_inquiry_payload(), user = owner, ctx = ctx)
   project_dir <- file.path(ctx$config$pool_root, "PPSV000001_alice")
 
+  testthat::expect_false(dir.exists(project_dir))
+  testthat::expect_equal(nrow(request$files), 0L)
+  assign_request(request$request_code, "grzejszc", user = staff, ctx = ctx)
+  update_status(request$request_code, "Accepted", user = staff, ctx = ctx)
+  accept_request(request$request_code, user = staff, ctx = ctx)
   testthat::expect_true(dir.exists(project_dir))
   testthat::expect_true(all(dir.exists(file.path(
     project_dir, c("inputs", "results", "reports")
@@ -312,7 +318,7 @@ testthat::test_that("storage sanitizes names, verifies checksums, and falls back
   upload <- ppsv_test_upload(root, "../../unsafe α?.txt", "hello")
   request <- create_request(ppsv_valid_inquiry_payload(), uploads = upload, user = user, ctx = ctx)
   testthat::expect_equal(request$storage_state, "fallback")
-  testthat::expect_equal(nrow(request$files), 2L)
+  testthat::expect_equal(nrow(request$files), 1L)
   input_file <- request$files[request$files$category == "inputs", , drop = FALSE]
   testthat::expect_false(grepl("/|\\\\|\\.\\.", input_file$original_name))
   path <- download_file(request$request_code, input_file$id, user = user, ctx = ctx)
@@ -400,7 +406,7 @@ testthat::test_that("storage rejects source and destination symlinks and enforce
     ),
     "request limit"
   )
-  testthat::expect_equal(nrow(list_files(request$request_code, user, ctx = ctx)), 2L)
+  testthat::expect_equal(nrow(list_files(request$request_code, user, ctx = ctx)), 1L)
 
   symlink_ctx <- ppsv_test_context()
   symlink_user <- ppsv_test_user(symlink_ctx, "bob")
@@ -520,15 +526,13 @@ testthat::test_that("file-bearing submissions roll back when both storage roots 
     1L
   )
 
-  # Every submission requires storage for its automatically generated report.
-  testthat::expect_error(
-    create_request(ppsv_valid_inquiry_payload(), user = user, ctx = ctx),
-    "Neither the PPSV pool nor fallback upload storage is writable",
-    class = "ppsv_storage_error"
-  )
+  # A request without uploaded files can wait until acceptance for storage.
+  request <- create_request(ppsv_valid_inquiry_payload(), user = user, ctx = ctx)
+  testthat::expect_equal(request$storage_state, "none")
+  testthat::expect_equal(nrow(request$files), 0L)
   testthat::expect_equal(
     ppsv_db_query(ctx, "SELECT next_value FROM sequence_counters WHERE name='request'")$next_value,
-    1L
+    2L
   )
 })
 
@@ -583,8 +587,7 @@ testthat::test_that("fallback reconciliation is checksum-safe and preserves sour
   )
   destination <- file.path(target_dir, file_row$stored_name[[1L]])
   writeLines("pre-existing wrong bytes", destination)
-  # The report can reconcile even though the deliberately conflicting input cannot.
-  testthat::expect_equal(ppsv_reconcile_storage(ctx), 1L)
+  testthat::expect_equal(ppsv_reconcile_storage(ctx), 0L)
   unchanged <- ppsv_db_query(ctx, "SELECT storage_location FROM request_files WHERE id=?", list(file_row$id))
   testthat::expect_equal(unchanged$storage_location, "fallback")
   testthat::expect_equal(readLines(destination), "pre-existing wrong bytes")

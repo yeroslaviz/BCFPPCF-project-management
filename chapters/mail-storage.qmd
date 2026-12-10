@@ -57,24 +57,24 @@ ticket URL.
 
 Receipt acknowledgements confirm submission only. To approve a project and
 notify its requester, a technician or administrator opens the request and
-selects **Accept and send confirmation** under **Staff actions**. This action
-is available for Submitted, Under review, and Accepted requests. Selecting
+selects **Accept and send confirmation** under **Staff actions**. Staff must
+first assign an active technician and set the status to Accepted. Selecting
 Accepted through the ordinary status control does not send mail.
 
 The review dialog shows the requester's current verified LDAP email and an
-editable confirmation message. Confirming sets the status to Accepted and
-queues a separate acceptance email with the PDF captured when the request was
-submitted. Acceptance does not generate a second report. The stored and
+editable confirmation message. Confirming generates the report in the pool
+and queues a separate acceptance email with that PDF attached. The stored and
 user-facing filename follows the project-folder stem:
 
 ```text
 /fs/pool/pool-ppsvf-projects/PPSV000001_alice/reports/PPSV000001_alice_submission.pdf
 ```
 
-The submission report uses the normal checksum, permissions, fallback,
-reconciliation, and authorized download mechanisms. If the stored report is
-missing, archived, ambiguous, or fails checksum validation, the acceptance is
-not queued and its status change is rolled back.
+The report uses the normal checksum, permissions, and authorized download
+mechanisms. Acceptance requires a writable pool. Any earlier uploads kept in
+fallback storage must be reconciled first. If an older report already exists,
+acceptance updates it with the current request details after validating its
+checksum. A report failure rolls back the confirmation and new file record.
 
 Staff acceptance is independent of `PPSV_DIRECT_ACK`; it still requires enabled,
 authorized mail delivery and a current verified LDAP recipient. Editable form
@@ -85,7 +85,7 @@ staff to review the recipient again before confirming.
 The acceptance action queues at most one confirmation per request. Delivery
 failures are recorded and retried by the outbox worker; administrators can
 manually retry a failed acceptance from the delivery log. Each attempt uses
-the same submission PDF snapshot, including after fallback reconciliation. Missing
+the same accepted PDF snapshot. Missing
 or modified attachments block sending and appear as delivery failures. Later
 request edits do not replace the saved report.
 
@@ -162,9 +162,10 @@ actually `sent`.
 
 ## Storage layout
 
-Files are outside the web root. Every submission creates a project directory
-named `REQUESTCODE_USERNAME`. For request `PPSV000001` submitted by `alice`,
-the primary layout is:
+Files are outside the web root. Acceptance creates a project directory named
+`REQUESTCODE_USERNAME`. Uploads made before acceptance are stored in the pool
+immediately and can create that directory earlier. For request `PPSV000001`
+submitted by `alice`, the accepted layout is:
 
 ```text
 /fs/pool/pool-ppsvf-projects/PPSV000001_alice/
@@ -174,10 +175,9 @@ the primary layout is:
     └── PPSV000001_alice_submission.pdf
 ```
 
-The request report is generated as part of the same submission transaction and
-tracked with a checksum in the database. A report or storage failure rolls the
-submission back rather than leaving a request without its project folder and
-report.
+The report is generated during acceptance and tracked with a checksum in the
+database. A report or pool storage failure prevents the confirmation from being
+queued. Requests without uploads need no pool storage until acceptance.
 
 The application treats this pool as available only when `findmnt` reports the
 exact operator-reviewed `PPSV_POOL_EXPECTED_SOURCE`. If the mount disappears
@@ -194,8 +194,8 @@ predictable facility-facing filename in the `reports` directory.
 
 The configured limit, normally 75 MB, applies cumulatively to active user/staff
 uploads in `inputs` and `results`; generated reports are tracked separately.
-Submissions are rejected if neither the primary pool nor fallback is writable,
-because every request must retain its generated report.
+Submissions with uploaded files are rejected if neither the primary pool nor
+fallback is writable.
 
 Path traversal and symbolic links are rejected. Application-created project
 and category directories use mode `0777` and stored files `0666`, as in BCFMS.
@@ -208,7 +208,7 @@ fallback root remains restricted to the runtime account and its group.
 When the pool is unavailable or unsafe, the application stores new files under:
 
 ```text
-/srv/ppsv-app-data/uploads_pending_pool/PPSV000001_alice/{inputs,results,reports}
+/srv/ppsv-app-data/uploads_pending_pool/PPSV000001_alice/{inputs,results}
 ```
 
 The request is visibly flagged with fallback storage state. The fallback is

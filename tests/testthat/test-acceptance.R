@@ -8,6 +8,10 @@ testthat::test_that("staff acceptance reuses the submission PDF for the verified
     testthat::expect_equal(request$acceptance_recipient, "alice@example.org")
     testthat::expect_false(any(request$mail$message_kind == "acceptance"))
 
+    testthat::expect_false(dir.exists(file.path(ctx$config$pool_root, paste0(request$request_code, "_alice"))))
+    testthat::expect_equal(nrow(request$files), 0L)
+    assign_request(request$request_code, "grzejszc", user = staff, ctx = ctx)
+    update_status(request$request_code, "Accepted", user = staff, ctx = ctx)
     accepted <- accept_request(request$request_code, user = staff, recipient = "alice@example.org", ctx = ctx)
     testthat::expect_equal(accepted$current_status, "Accepted")
     testthat::expect_equal(tail(accepted$status_history$changed_by, 1L), staff$username)
@@ -57,6 +61,10 @@ testthat::test_that("acceptance requires staff, an eligible project, and reviewe
   staff <- ppsv_test_user(ctx, "grzejszc")
   request <- create_request(ppsv_valid_inquiry_payload(), user = owner, ctx = ctx)
   testthat::expect_error(accept_request(request$request_code, user = owner, ctx = ctx), class = "ppsv_authorization_error")
+  testthat::expect_error(accept_request(request$request_code, user = staff, ctx = ctx), "Set the project status to Accepted")
+  update_status(request$request_code, "Accepted", user = staff, ctx = ctx)
+  testthat::expect_error(accept_request(request$request_code, user = staff, ctx = ctx), "Assign a technician")
+  assign_request(request$request_code, "grzejszc", user = staff, ctx = ctx)
   testthat::expect_error(
     accept_request(request$request_code, user = staff, recipient = "forged@example.org", ctx = ctx),
     "Refresh and review the recipient"
@@ -68,11 +76,12 @@ testthat::test_that("acceptance requires staff, an eligible project, and reviewe
     testthat::expect_error(accept_request(request$request_code, user = staff, ctx = ctx), class = "ppsv_authorization_error")
   }
   update_status(request$request_code, "Under review", user = staff, ctx = ctx)
+  update_status(request$request_code, "Accepted", user = staff, ctx = ctx)
   ppsv_test_user(ctx, "alice", email_present = FALSE)
   testthat::expect_equal(get_request(request$request_code, staff, ctx)$acceptance_recipient, "")
   testthat::expect_error(accept_request(request$request_code, user = staff, ctx = ctx), "no verified LDAP email")
   testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM mail_attachments")), 0L)
-  testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM request_files")), 1L)
+  testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM request_files")), 0L)
 })
 
 testthat::test_that("manual acceptance is deduplicated and retains the same PDF across retries and edits", {
@@ -80,6 +89,7 @@ testthat::test_that("manual acceptance is deduplicated and retains the same PDF 
   owner <- ppsv_test_user(ctx, "alice")
   staff <- ppsv_test_user(ctx, "grzejszc")
   request <- create_request(ppsv_valid_service_payload(), user = owner, ctx = ctx)
+  assign_request(request$request_code, "grzejszc", user = staff, ctx = ctx)
   update_status(request$request_code, "Accepted", user = staff, ctx = ctx)
   testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM mail_outbox WHERE message_kind='acceptance'")), 0L)
   accept_request(request$request_code, message = "Dear Alice,\nWe can proceed. Your report is attached.", user = staff, ctx = ctx)
@@ -111,21 +121,30 @@ testthat::test_that("manual acceptance is deduplicated and retains the same PDF 
   testthat::expect_equal(ppsv_db_query(ctx, "SELECT status FROM mail_outbox WHERE message_kind='acceptance'")$status, "sent")
 })
 
-testthat::test_that("submission PDF uses fallback and remains attachable after pool reconciliation", {
+testthat::test_that("acceptance waits for fallback uploads to reconcile into the pool", {
   ctx <- ppsv_test_context("service_reply_to", pool = FALSE)
   owner <- ppsv_test_user(ctx, "alice")
   staff <- ppsv_test_user(ctx, "grzejszc")
-  request <- create_request(ppsv_valid_inquiry_payload(), user = owner, ctx = ctx)
+  request <- create_request(
+    ppsv_valid_inquiry_payload(),
+    uploads = ppsv_test_upload(attr(ctx, "test_root"), "notes.txt", "notes"),
+    user = owner, ctx = ctx
+  )
+  assign_request(request$request_code, "grzejszc", user = staff, ctx = ctx)
+  update_status(request$request_code, "Accepted", user = staff, ctx = ctx)
+  testthat::expect_error(accept_request(request$request_code, user = staff, ctx = ctx), "pool is unavailable")
+  testthat::expect_equal(get_request(request$request_code, staff, ctx)$storage_state, "fallback")
+  dir.create(ctx$config$pool_root)
+  testthat::expect_error(accept_request(request$request_code, user = staff, ctx = ctx), "Reconcile pending files")
+  testthat::expect_equal(ppsv_reconcile_storage(ctx), 1L)
   accepted <- accept_request(request$request_code, user = staff, ctx = ctx)
-  testthat::expect_equal(accepted$storage_state, "fallback")
+  testthat::expect_equal(accepted$storage_state, "pool")
   file <- ppsv_db_query(
     ctx,
     "SELECT * FROM request_files WHERE original_name=?",
     list(ppsv_submission_report_name(request$request_code, request$owner_username))
   )
-  testthat::expect_equal(file$storage_location, "fallback")
-  dir.create(ctx$config$pool_root)
-  testthat::expect_equal(ppsv_reconcile_storage(ctx), 1L)
+  testthat::expect_equal(file$storage_location, "pool")
   path <- download_file(request$request_code, file$id, owner, ctx)
   testthat::expect_true(ppsv_path_is_within(path, ctx$config$pool_root))
   seen <- NULL
@@ -137,11 +156,64 @@ testthat::test_that("submission PDF uses fallback and remains attachable after p
   testthat::expect_equal(seen, path)
 })
 
+testthat::test_that("pool uploads create the project folder before the acceptance report", {
+  ctx <- ppsv_test_context("service_reply_to")
+  owner <- ppsv_test_user(ctx, "alice")
+  staff <- ppsv_test_user(ctx, "grzejszc")
+  request <- create_request(
+    ppsv_valid_inquiry_payload(),
+    uploads = ppsv_test_upload(attr(ctx, "test_root"), "notes.txt", "input data"),
+    user = owner, ctx = ctx
+  )
+  project_dir <- file.path(ctx$config$pool_root, paste0(request$request_code, "_alice"))
+  input_path <- ppsv_db_query(ctx, "SELECT absolute_path FROM request_files WHERE request_id=? AND category='inputs'", list(request$id))$absolute_path[[1L]]
+  testthat::expect_true(file.exists(input_path))
+  testthat::expect_true(ppsv_path_is_within(input_path, file.path(project_dir, "inputs")))
+  testthat::expect_false(file.exists(file.path(project_dir, "reports", ppsv_submission_report_name(request$request_code, "alice"))))
+  assign_request(request$request_code, "grzejszc", user = staff, ctx = ctx)
+  update_status(request$request_code, "Accepted", user = staff, ctx = ctx)
+  accepted <- accept_request(request$request_code, user = staff, ctx = ctx)
+  testthat::expect_equal(nrow(accepted$files), 2L)
+  testthat::expect_true(file.exists(file.path(project_dir, "reports", ppsv_submission_report_name(request$request_code, "alice"))))
+})
+
+testthat::test_that("acceptance refreshes an existing submission report from an earlier release", {
+  ctx <- ppsv_test_context("service_reply_to")
+  owner <- ppsv_test_user(ctx, "alice")
+  staff <- ppsv_test_user(ctx, "grzejszc")
+  request <- create_request(ppsv_valid_inquiry_payload(), user = owner, ctx = ctx)
+  report_name <- ppsv_submission_report_name(request$request_code, "alice")
+  old_pdf <- tempfile(fileext = ".pdf")
+  writeBin(charToRaw("%PDF-old snapshot"), old_pdf)
+  old_report <- ppsv_store_uploads(
+    request$request_code, "alice",
+    list(datapath = old_pdf, name = report_name, type = "application/pdf"),
+    "reports", owner$username, ctx$config,
+    stored_names = report_name, enforce_limit = FALSE
+  )
+  con <- ppsv_db_connect(ctx$config)
+  ppsv_insert_file_records(con, request$id, old_report)
+  DBI::dbDisconnect(con)
+  before <- ppsv_db_query(ctx, "SELECT id,sha256,absolute_path FROM request_files WHERE request_id=?", list(request$id))
+
+  assign_request(request$request_code, "grzejszc", user = staff, ctx = ctx)
+  update_status(request$request_code, "Accepted", user = staff, ctx = ctx)
+  accepted <- accept_request(request$request_code, user = staff, ctx = ctx)
+  after <- ppsv_db_query(ctx, "SELECT id,sha256,absolute_path FROM request_files WHERE request_id=?", list(request$id))
+  testthat::expect_equal(nrow(accepted$files), 1L)
+  testthat::expect_equal(after$id, before$id)
+  testthat::expect_equal(after$absolute_path, before$absolute_path)
+  testthat::expect_false(identical(after$sha256, before$sha256))
+  testthat::expect_equal(rawToChar(readBin(after$absolute_path, "raw", n = 4L)), "%PDF")
+})
+
 testthat::test_that("failed acceptance rolls back status, PDF record, outbox and staged PDF", {
   ctx <- ppsv_test_context("service_reply_to")
   owner <- ppsv_test_user(ctx, "alice")
   staff <- ppsv_test_user(ctx, "grzejszc")
   request <- create_request(ppsv_valid_inquiry_payload(), user = owner, ctx = ctx)
+  assign_request(request$request_code, "grzejszc", user = staff, ctx = ctx)
+  update_status(request$request_code, "Accepted", user = staff, ctx = ctx)
   con <- ppsv_db_connect(ctx$config)
   DBI::dbExecute(con, paste(
     "CREATE TRIGGER fail_acceptance BEFORE INSERT ON mail_outbox WHEN NEW.message_kind='acceptance'",
@@ -150,15 +222,12 @@ testthat::test_that("failed acceptance rolls back status, PDF record, outbox and
   DBI::dbDisconnect(con)
   testthat::expect_error(accept_request(request$request_code, user = staff, ctx = ctx), "forced acceptance failure")
   after <- get_request(request$request_code, staff, ctx)
-  testthat::expect_equal(after$current_status, "Submitted")
-  testthat::expect_equal(nrow(after$status_history), 1L)
-  testthat::expect_equal(nrow(after$files), 1L)
+  testthat::expect_equal(after$current_status, "Accepted")
+  testthat::expect_equal(nrow(after$status_history), 2L)
+  testthat::expect_equal(nrow(after$files), 0L)
   testthat::expect_equal(nrow(after$mail), 1L)
   testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM mail_attachments")), 0L)
-  testthat::expect_equal(
-    list.files(ctx$config$pool_root, recursive = TRUE),
-    "PPSV000001_alice/reports/PPSV000001_alice_submission.pdf"
-  )
+  testthat::expect_length(list.files(ctx$config$pool_root, recursive = TRUE), 0L)
 })
 
 testthat::test_that("mail configuration and storage failures prevent partial acceptance", {
@@ -167,14 +236,12 @@ testthat::test_that("mail configuration and storage failures prevent partial acc
     owner <- ppsv_test_user(ctx, "alice")
     staff <- ppsv_test_user(ctx, "grzejszc")
     request <- create_request(ppsv_valid_inquiry_payload(), user = owner, ctx = ctx)
+    assign_request(request$request_code, "grzejszc", user = staff, ctx = ctx)
+    update_status(request$request_code, "Accepted", user = staff, ctx = ctx)
     if (failure == "unapproved") ctx$config$service_identity_authorized <- FALSE
-    if (failure == "storage") {
-      unlink(ctx$config$fallback_root, recursive = TRUE)
-      writeLines("blocked", ctx$config$fallback_root)
-    }
     testthat::expect_error(accept_request(request$request_code, user = staff, ctx = ctx))
-    testthat::expect_equal(get_request(request$request_code, staff, ctx)$current_status, "Submitted")
+    testthat::expect_equal(get_request(request$request_code, staff, ctx)$current_status, "Accepted")
     testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM mail_outbox WHERE message_kind='acceptance'")), 0L)
-    testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM request_files")), 1L)
+    testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM request_files")), 0L)
   }
 })

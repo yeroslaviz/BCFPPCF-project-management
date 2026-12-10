@@ -88,9 +88,6 @@ create_request <- function(payload, uploads = NULL, user, ctx = ppsv_default_con
       }
     }
   }, add = TRUE)
-  report_path <- tempfile("ppsv-request-report-", fileext = ".pdf")
-  on.exit(unlink(report_path), add = TRUE)
-
   request_code <- ppsv_db_transaction(con, {
     db_user <- ppsv_actor_from_connection(con, user)
     payload <- ppsv_apply_verified_identity(payload, db_user)
@@ -130,50 +127,9 @@ create_request <- function(payload, uploads = NULL, user, ctx = ppsv_default_con
     staging$sets[[length(staging$sets) + 1L]] <- input_records
     ppsv_insert_file_records(con, request_id, input_records, now)
 
-    request <- ppsv_request_detail_from_connection(
-      con, ppsv_resolve_request_row(con, request_id)
-    )
-    module_row <- if (identical(payload$request_kind, "service")) {
-      DBI::dbGetQuery(
-        con,
-        "SELECT name,description,url FROM service_modules WHERE slug=?",
-        params = list(payload$service_module_slug)
-      )
-    } else if (nzchar(payload$related_service_module_slug)) {
-      DBI::dbGetQuery(
-        con,
-        "SELECT name,description,url FROM service_modules WHERE slug=?",
-        params = list(payload$related_service_module_slug)
-      )
-    } else NULL
-    ppsv_write_request_pdf(
-      request = request,
-      details = request,
-      files = request$files,
-      module = module_row,
-      file = report_path,
-      logo_path = ctx$config$logo_path,
-      public_url = ctx$config$public_url
-    )
-    report_name <- ppsv_submission_report_name(code, db_user$username)
-    report_records <- ppsv_store_uploads(
-      code, db_user$username,
-      list(datapath = report_path, name = report_name, type = "application/pdf"),
-      "reports", db_user$username, ctx$config,
-      stored_names = report_name, enforce_limit = FALSE
-    )
-    staging$sets[[length(staging$sets) + 1L]] <- report_records
-    ppsv_insert_file_records(con, request_id, report_records, now)
-    project_root <- if (identical(report_records$storage_location[[1L]], "pool")) {
-      ctx$config$pool_root
-    } else {
-      ctx$config$fallback_root
-    }
-    ppsv_prepare_project_directories(
-      project_root, code, db_user$username
-    )
-    all_records <- rbind(input_records, report_records)
-    storage_state <- if (any(all_records$storage_location == "fallback")) "fallback" else "pool"
+    storage_state <- if (!nrow(input_records)) "none" else if (
+      any(input_records$storage_location == "fallback")
+    ) "fallback" else "pool"
     DBI::dbExecute(
       con,
       "UPDATE requests SET storage_state=? WHERE id=?",
@@ -303,8 +259,8 @@ assign_request <- function(id, assignee, user, ctx = ppsv_default_context()) {
     if (nzchar(assignee)) {
       target <- DBI::dbGetQuery(con, "SELECT active FROM users WHERE username=?", params = list(assignee))
       derived_role <- ppsv_role_for_username(assignee)
-      if (!nrow(target) || !derived_role %in% c("technician", "admin") || target$active[[1L]] != 1L) {
-        ppsv_abort("Assignee must be an active PPSV technician or administrator.", "ppsv_validation_error")
+      if (!nrow(target) || !identical(derived_role, "technician") || target$active[[1L]] != 1L) {
+        ppsv_abort("Assignee must be an active PPSV technician.", "ppsv_validation_error")
       }
     }
     DBI::dbExecute(

@@ -21,7 +21,7 @@ inquiries. It includes:
   archive;
 - `REQUESTCODE_USERNAME` pool folders containing checksum-tracked input, result,
   and report files;
-- compact PPSV PDF summaries generated at submission without prices, costs,
+- compact PPSV PDF summaries generated at acceptance without prices, costs,
   status history, or invoice data;
 - staff-reviewed acceptance emails with the stored submission PDF attached for
   the requester;

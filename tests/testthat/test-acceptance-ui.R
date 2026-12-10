@@ -26,6 +26,9 @@ testthat::test_that("staff review and queue acceptance with a PDF while requeste
   app_env$app_context <- ctx
   owner <- ppsv_test_user(ctx, "alice", email = "alice@ldap.example.org")
   request <- create_request(ppsv_valid_service_payload(), user = owner, ctx = ctx)
+  staff <- ppsv_test_user(ctx, "yeroslaviz")
+  assign_request(request$request_code, "grzejszc", user = staff, ctx = ctx)
+  update_status(request$request_code, "Accepted", user = staff, ctx = ctx)
   report_name <- ppsv_submission_report_name(request$request_code, request$owner_username)
   captured_modal <- NULL
   app_env$showModal <- function(ui, ...) captured_modal <<- as.character(ui)
@@ -46,7 +49,7 @@ testthat::test_that("staff review and queue acceptance with a PDF while requeste
     session$flushReact()
     testthat::expect_match(captured_modal, "alice@ldap.example.org", fixed = TRUE)
     testthat::expect_match(captured_modal, "verified LDAP email", fixed = TRUE)
-    testthat::expect_match(captured_modal, "reports folder", fixed = TRUE)
+    testthat::expect_match(captured_modal, "pool folder", fixed = TRUE)
     testthat::expect_match(captured_modal, "A PDF report containing your project details is attached.", fixed = TRUE)
     testthat::expect_equal(acceptance_review()$recipient, "alice@ldap.example.org")
 
@@ -140,6 +143,9 @@ testthat::test_that("acceptance review keeps the reviewed recipient if LDAP chan
   app_env$app_context <- ctx
   owner <- ppsv_test_user(ctx, "alice", email = "alice@ldap.example.org")
   request <- create_request(ppsv_valid_inquiry_payload(), user = owner, ctx = ctx)
+  staff <- ppsv_test_user(ctx, "yeroslaviz")
+  assign_request(request$request_code, "grzejszc", user = staff, ctx = ctx)
+  update_status(request$request_code, "Accepted", user = staff, ctx = ctx)
   shiny::testServer(app_env$server, {
     selected_request_id(request$request_code)
     refresh_detail()
@@ -149,7 +155,7 @@ testthat::test_that("acceptance review keeps the reviewed recipient if LDAP chan
     session$setInputs(acceptance_message = "Accepted.", confirm_acceptance = 1)
     session$flushReact()
     testthat::expect_match(flash_error(), "email changed", fixed = TRUE)
-    testthat::expect_equal(selected_request()$current_status, "Submitted")
+    testthat::expect_equal(selected_request()$current_status, "Accepted")
     testthat::expect_equal(sum(selected_request()$mail$message_kind == "acceptance"), 0L)
     testthat::expect_equal(acceptance_review()$recipient, "alice@ldap.example.org")
   })
