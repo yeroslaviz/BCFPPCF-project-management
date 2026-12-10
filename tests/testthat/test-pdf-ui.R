@@ -134,6 +134,7 @@ testthat::test_that("Shiny test mode renders conditional service and inquiry for
     session$flushReact()
     service <- output$new_request_branch$html
     testthat::expect_match(service, "Protein name", fixed = TRUE)
+    testthat::expect_match(service, "6- or 10-character UniProtKB accession", fixed = TRUE)
     testthat::expect_match(service, "Billing code", fixed = TRUE)
     testthat::expect_match(service, "8 optional fields", fixed = TRUE)
     service_info <- output$selected_service_info$html

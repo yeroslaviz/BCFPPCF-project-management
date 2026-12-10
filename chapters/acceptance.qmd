@@ -157,7 +157,8 @@ administrator.
 - [ ] A service form shows exactly 18 required and eight optional workbook
   fields; positive-number and nullable Yes/No validation behave as documented.
 - [ ] `Cleavage Size` and `Aliquot size` accept value+unit text; literal `N/A`
-  works only for required textual fields.
+  works for required textual fields except UniProt ID, which requires a valid
+  6- or 10-character accession.
 - [ ] General inquiry hides protein and billing fields, requires contact,
   subject, and message, and stores an optional related service without adding a
   ninth module row.

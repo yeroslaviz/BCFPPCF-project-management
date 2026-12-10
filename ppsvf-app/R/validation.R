@@ -22,6 +22,7 @@ PPSV_INQUIRY_CONTACT_FIELDS <- c(
 )
 
 PPSV_INQUIRY_SUBJECT_MAX_CHARS <- 50L
+PPSV_UNIPROT_ACCESSION_PATTERN <- "^([OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9]([A-Z][A-Z0-9]{2}[0-9]){1,2})$"
 
 ppsv_form_field_spec <- function() {
   data.frame(
@@ -38,6 +39,10 @@ ppsv_scalar <- function(value) {
 
 ppsv_valid_email <- function(value) {
   grepl("^[^[:space:]@]+@[^[:space:]@]+\\.[^[:space:]@]+$", value)
+}
+
+ppsv_valid_uniprot_accession <- function(value) {
+  grepl(PPSV_UNIPROT_ACCESSION_PATTERN, value)
 }
 
 ppsv_module_slugs <- function() PPSV_SERVICE_MODULES$slug
@@ -66,8 +71,8 @@ ppsv_validate_positive_number <- function(value, field, required, errors) {
 
 # Return a normalized payload or raise ppsv_validation_error with a named
 # `errors` list. Literal "N/A" is accepted for required textual scientific
-# fields, as requested by the facility.
-ppsv_validate_request_payload <- function(payload) {
+# fields other than the UniProt accession, as requested by the facility.
+ppsv_validate_request_payload <- function(payload, existing_uniprot_id = NULL) {
   if (!is.list(payload)) stop("payload must be a named list", call. = FALSE)
   errors <- list()
   normalized <- list()
@@ -118,7 +123,18 @@ ppsv_validate_request_payload <- function(payload) {
     )
     for (field in text_fields) {
       normalized[[field]] <- ppsv_scalar(payload[[field]])
-      if (!nzchar(normalized[[field]])) errors[[field]] <- "is required (use N/A only when not applicable)"
+      if (!nzchar(normalized[[field]])) {
+        errors[[field]] <- if (identical(field, "uniprot_id")) {
+          "is required"
+        } else {
+          "is required (use N/A only when not applicable)"
+        }
+      }
+    }
+    if (nzchar(normalized$uniprot_id) &&
+        !ppsv_valid_uniprot_accession(normalized$uniprot_id) &&
+        !identical(normalized$uniprot_id, ppsv_scalar(existing_uniprot_id))) {
+      errors$uniprot_id <- "must be a valid 6- or 10-character UniProtKB accession (e.g. P12345 or A0A023GPI8)"
     }
 
     amount <- ppsv_validate_positive_number(payload$amount_required_mg, "amount_required_mg", TRUE, errors)

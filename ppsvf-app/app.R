@@ -383,7 +383,10 @@ service_fields_ui <- function(prefix = "", values = list()) {
     ),
     fluidRow(
       column(6, text_control(paste0(prefix, "protein_name"), "Protein name", field_value(values, "protein_name"), required = TRUE)),
-      column(6, text_control(paste0(prefix, "uniprot_id"), "UniProt ID", field_value(values, "uniprot_id"), required = TRUE))
+      column(6, text_control(
+        paste0(prefix, "uniprot_id"), "UniProt ID", field_value(values, "uniprot_id"),
+        required = TRUE, help = "Enter a 6- or 10-character UniProtKB accession, e.g. P12345 or A0A023GPI8."
+      ))
     ),
     fluidRow(
       column(6, text_control(paste0(prefix, "source_organism"), "Source organism", field_value(values, "source_organism"), required = TRUE)),

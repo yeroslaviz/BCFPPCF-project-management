@@ -63,9 +63,12 @@ ordinary external links; request data is never appended to them.
 ## Required service fields
 
 All 18 fields are required for every service request. Literal `N/A` is accepted
-for a mandatory textual scientific field when the selected service genuinely
-makes it inapplicable. `N/A` is not a substitute for contact information or a
-required positive number.
+for a mandatory textual scientific field other than UniProt ID when the selected
+service genuinely makes it inapplicable. `N/A` is not a substitute for contact
+information or a required positive number.
+
+Previously saved requests with an invalid UniProt ID can still be edited in
+other fields; changing their UniProt ID requires a valid accession.
 
 | # | Display label | Storage key | Control and rule |
 |---:|---|---|---|
@@ -75,7 +78,7 @@ required positive number.
 | 4 | Phone | `phone` | Text, prefilled when LDAP provides it. |
 | 5 | Billing code | `billing_code` | PI cost centre from the budget CSV. One is automatic; multiple require a dropdown choice with an empty default. No PI match allows a catalogue choice. |
 | 6 | Protein name | `protein_name` | Text. |
-| 7 | UniProt ID | `uniprot_id` | Text. |
+| 7 | UniProt ID | `uniprot_id` | A 6- or 10-character UniProtKB accession matching the supplied accession pattern, such as `P12345` or `A0A023GPI8`. Uppercase letters only; `N/A` and isoform suffixes are not accepted. |
 | 8 | Source organism | `source_organism` | Text. |
 | 9 | Expression construct | `expression_construct` | Multiline text. |
 | 10 | Tag(s) | `tags` | Text. |

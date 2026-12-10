@@ -172,7 +172,7 @@ testthat::test_that("workbook-derived field contract has 18 required and eight o
 
   scientific_text <- setdiff(
     PPSV_REQUIRED_PROTEIN_FIELDS,
-    c("amount_required_mg", "final_concentration_mg_ml", "delivery_state")
+    c("uniprot_id", "amount_required_mg", "final_concentration_mg_ml", "delivery_state")
   )
   not_applicable <- payload
   not_applicable[scientific_text] <- rep(list("N/A"), length(scientific_text))
@@ -211,6 +211,56 @@ testthat::test_that("workbook-derived field contract has 18 required and eight o
   testthat::expect_error(
     ppsv_validate_request_payload(bad_tag),
     "must be Yes, No, or blank"
+  )
+})
+
+testthat::test_that("service submissions require a UniProtKB accession in either supported format", {
+  valid <- c("P12345", "Q9Y261", "O12345", "N0A0A0", "A0A023GPI8", "A0A0B4J2D5")
+  invalid <- c("00A0A0", "P1234A", "P12345X", "A0A023GPI", "A0A023GPI8X",
+               "P12345-2", "p12345", "N/A", "P12345 Q9Y261")
+  for (accession in valid) {
+    testthat::expect_true(ppsv_valid_uniprot_accession(accession), info = accession)
+    testthat::expect_equal(
+      ppsv_validate_request_payload(ppsv_valid_service_payload(uniprot_id = accession))$uniprot_id,
+      accession
+    )
+  }
+  for (accession in invalid) {
+    testthat::expect_false(ppsv_valid_uniprot_accession(accession), info = accession)
+    testthat::expect_error(
+      ppsv_validate_request_payload(ppsv_valid_service_payload(uniprot_id = accession)),
+      "valid 6- or 10-character UniProtKB accession",
+      class = "ppsv_validation_error",
+      info = accession
+    )
+  }
+
+  ctx <- ppsv_test_context()
+  owner <- ppsv_test_user(ctx, "alice")
+  testthat::expect_error(
+    create_request(ppsv_valid_service_payload(uniprot_id = "P12345-2"), user = owner, ctx = ctx),
+    "UniProtKB accession",
+    class = "ppsv_validation_error"
+  )
+  testthat::expect_equal(nrow(ppsv_db_query(ctx, "SELECT * FROM requests")), 0L)
+  created <- create_request(ppsv_valid_service_payload(uniprot_id = "A0A023GPI8"), user = owner, ctx = ctx)
+  testthat::expect_equal(created$uniprot_id, "A0A023GPI8")
+  testthat::expect_error(
+    update_request(created$request_code, list(uniprot_id = "A0A023GPI8-2"), user = owner, ctx = ctx),
+    "UniProtKB accession",
+    class = "ppsv_validation_error"
+  )
+
+  # Older records may contain N/A; unrelated edits should remain possible.
+  con <- ppsv_db_connect(ctx$config)
+  DBI::dbExecute(con, "UPDATE protein_submissions SET uniprot_id='N/A' WHERE request_id=?", params = list(created$id))
+  DBI::dbDisconnect(con)
+  edited <- update_request(created$request_code, list(protein_name = "Updated protein"), user = owner, ctx = ctx)
+  testthat::expect_equal(edited$uniprot_id, "N/A")
+  testthat::expect_equal(edited$protein_name, "Updated protein")
+  testthat::expect_equal(
+    update_request(created$request_code, list(uniprot_id = "Q9Y261"), user = owner, ctx = ctx)$uniprot_id,
+    "Q9Y261"
   )
 })
 

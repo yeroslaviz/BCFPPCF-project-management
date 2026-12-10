@@ -191,7 +191,7 @@ update_request <- function(id, payload, user, ctx = ppsv_default_context()) {
   merged <- ppsv_apply_billing(
     merged, list(research_group = merged$research_group), ctx$config, current = current
   )
-  normalized <- ppsv_validate_request_payload(merged)
+  normalized <- ppsv_validate_request_payload(merged, existing_uniprot_id = current$uniprot_id)
   email_verified <- if (identical(user$username, current$owner_username)) {
     as.integer(user$ldap_email_verified %||% 0L)
   } else {
