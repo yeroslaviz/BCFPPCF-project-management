@@ -37,7 +37,17 @@ testthat::test_that("staff review and queue acceptance with a PDF while requeste
     selected_request_id(request$request_code)
     refresh_detail()
     session$flushReact()
+    header <- output$request_header$html
+    testthat::expect_match(header, "Protein Purification", fixed = TRUE)
+    testthat::expect_false(grepl("β test protein", header, fixed = TRUE))
     overview <- output$request_overview$html
+    testthat::expect_match(overview, "Contact Information", fixed = TRUE)
+    testthat::expect_match(overview, "Scientific Details", fixed = TRUE)
+    testthat::expect_false(grepl("Request details|Service module", overview))
+    testthat::expect_true(regexpr("Contact Information", overview, fixed = TRUE)[[1L]] <
+      regexpr("Scientific Details", overview, fixed = TRUE)[[1L]])
+    testthat::expect_true(regexpr("Billing code", overview, fixed = TRUE)[[1L]] <
+      regexpr("Scientific Details", overview, fixed = TRUE)[[1L]])
     testthat::expect_match(overview, "Protein name", fixed = TRUE)
     testthat::expect_false(grepl("Size uncleaved (Da)", overview, fixed = TRUE))
     testthat::expect_false(grepl("Size cleaved (Da)", overview, fixed = TRUE))

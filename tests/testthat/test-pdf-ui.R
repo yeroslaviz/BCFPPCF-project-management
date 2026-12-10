@@ -172,6 +172,11 @@ testthat::test_that("Shiny test mode renders conditional service and inquiry for
     testthat::expect_equal(app_env$field_value(saved, "inquiry_message"), "Unicode αβγ\nSecond line")
     testthat::expect_false(nzchar(app_env$field_value(saved, "billing_code")))
     testthat::expect_false("protein_name" %in% names(saved))
+    inquiry_detail <- output$request_overview$html
+    testthat::expect_match(inquiry_detail, "Contact Information", fixed = TRUE)
+    testthat::expect_match(inquiry_detail, "Scientific Details", fixed = TRUE)
+    testthat::expect_match(inquiry_detail, "Branch isolation", fixed = TRUE)
+    testthat::expect_false(grepl("Billing code|Service module", inquiry_detail))
     refresh_requests()
     table <- request_table_view(requests_data())
     testthat::expect_equal(

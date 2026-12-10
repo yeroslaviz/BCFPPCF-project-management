@@ -1293,7 +1293,11 @@ server <- function(input, output, session) {
     detail <- selected_request()
     if (is.null(detail)) return(empty_state("spinner", "Loading request", "Request details are being loaded."))
     kind <- field_value(detail, "request_kind", "service")
-    title <- if (kind == "inquiry") field_value(detail, "inquiry_subject", "General inquiry") else field_value(detail, "protein_name", field_value(detail, "service_module_name", "Service request"))
+    title <- if (kind == "inquiry") {
+      field_value(detail, "inquiry_subject", "General inquiry")
+    } else {
+      field_value(detail, "service_module_name", "Service request")
+    }
     tags$section(
       class = "request-title-card",
       tags$div(
@@ -1325,12 +1329,13 @@ server <- function(input, output, session) {
     inquiry_subject = "Subject", inquiry_message = "Message"
   )
 
-  detail_values <- function(detail) {
-    kind <- field_value(detail, "request_kind", "service")
-    keys <- if (kind == "inquiry") INQUIRY_FIELD_KEYS else SERVICE_FIELD_KEYS
-    if (kind == "service") keys <- c("service_module_name", keys)
+  detail_values <- function(detail, keys) {
     rows <- lapply(keys, function(key) {
-      value <- field_value(detail, key)
+      value <- if (identical(key, "related_service_module_slug")) {
+        field_value(detail, "related_service_name", field_value(detail, key))
+      } else {
+        field_value(detail, key)
+      }
       if (!nzchar(trimws(value))) return(NULL)
       if (identical(key, "tag_removal_required") && nzchar(value)) {
         value <- switch(tolower(value), `1` = "Yes", `true` = "Yes", `0` = "No", `false` = "No", value)
@@ -1345,7 +1350,14 @@ server <- function(input, output, session) {
   output$request_overview <- renderUI({
     detail <- selected_request()
     req(detail)
-    rows <- detail_values(detail)
+    keys <- if (field_value(detail, "request_kind", "service") == "inquiry") {
+      INQUIRY_FIELD_KEYS
+    } else {
+      SERVICE_FIELD_KEYS
+    }
+    contact_keys <- intersect(keys, c("contact_name", "contact_email", "research_group", "phone", "billing_code"))
+    contact_rows <- detail_values(detail, contact_keys)
+    scientific_rows <- detail_values(detail, setdiff(keys, contact_keys))
     staff <- normalize_role(identity()) %in% c("technician", "admin")
     unverified <- character()
     if (!is_truthy(field_value(detail, "contact_name_verified", "0"))) {
@@ -1354,19 +1366,28 @@ server <- function(input, output, session) {
     if (!is_truthy(field_value(detail, "contact_email_verified", "0"))) {
       unverified <- c(unverified, "email address")
     }
-    tags$section(
-      class = "content-card",
-      tags$div(class = "card-heading", tags$div(tags$h2("Request details"), tags$p("The submitted contact and scientific information."))),
-      if (staff && length(unverified)) tags$div(
-        class = "alert alert-warning",
-        icon("triangle-exclamation"),
-        tags$strong(" Unverified contact snapshot: "),
-        paste(unverified, collapse = " and "),
-        ". LDAP did not provide this value; do not use the editable address for mail delivery."
+    tagList(
+      tags$section(
+        class = "content-card",
+        tags$div(class = "card-heading", tags$div(tags$h2("Contact Information"), tags$p("Contact and billing details for this request."))),
+        if (staff && length(unverified)) tags$div(
+          class = "alert alert-warning",
+          icon("triangle-exclamation"),
+          tags$strong(" Unverified contact snapshot: "),
+          paste(unverified, collapse = " and "),
+          ". LDAP did not provide this value; do not use the editable address for mail delivery."
+        ),
+        tags$dl(class = "detail-list", lapply(seq_len(nrow(contact_rows)), function(index) {
+          tags$div(tags$dt(contact_rows$Field[[index]]), tags$dd(contact_rows$Value[[index]]))
+        }))
       ),
-      tags$dl(class = "detail-list", lapply(seq_len(nrow(rows)), function(index) {
-        tags$div(tags$dt(rows$Field[[index]]), tags$dd(rows$Value[[index]]))
-      }))
+      tags$section(
+        class = "content-card",
+        tags$div(class = "card-heading", tags$div(tags$h2("Scientific Details"), tags$p("The submitted scientific information."))),
+        tags$dl(class = "detail-list", lapply(seq_len(nrow(scientific_rows)), function(index) {
+          tags$div(tags$dt(scientific_rows$Field[[index]]), tags$dd(scientific_rows$Value[[index]]))
+        }))
+      )
     )
   })
 
