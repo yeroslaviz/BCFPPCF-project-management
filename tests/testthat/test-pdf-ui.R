@@ -7,6 +7,8 @@ testthat::test_that("service colours cover every service and keep inquiries dist
   testthat::expect_equal(length(unique(c(colours, ppsv_service_color("inquiry")))), 9L)
   testthat::expect_equal(ppsv_service_color("inquiry", "protein-purification"), "#E3D7C8")
   testthat::expect_equal(ppsv_service_color("service", ""), "#D9E0E7")
+  testthat::expect_equal(ppsv_service_row_color("service", "large-scale-production"), "#FCF7E3")
+  testthat::expect_equal(ppsv_service_row_color("inquiry", "protein-purification"), "#F7F3EE")
 })
 
 testthat::test_that("edited report downloads use the last modification time", {
@@ -245,7 +247,7 @@ testthat::test_that("Shiny test mode renders conditional service and inquiry for
     testthat::expect_equal(table$Status, "Submitted")
     testthat::expect_equal(table$Technician, "Unassigned")
     testthat::expect_equal(table$Created, app_env$field_value(saved, "created_at"))
-    testthat::expect_equal(request_row_colours(requests_data()), "#E3D7C8")
+    testthat::expect_equal(request_row_colours(requests_data()), "#F7F3EE")
     update_request(
       saved$request_code, list(inquiry_subject = "Revised inquiry"),
       user = identity(), ctx = app_env$app_context

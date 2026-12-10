@@ -979,7 +979,7 @@ server <- function(input, output, session) {
     kind <- if ("request_kind" %in% names(data)) data$request_kind else rep("service", nrow(data))
     slug <- if ("service_module_slug" %in% names(data)) data$service_module_slug else rep("", nrow(data))
     vapply(seq_len(nrow(data)), function(index) {
-      ppsv_service_color(kind[[index]], slug[[index]])
+      ppsv_service_row_color(kind[[index]], slug[[index]])
     }, character(1L))
   }
 
@@ -1084,7 +1084,9 @@ server <- function(input, output, session) {
       )
       DT::formatStyle(
         table, "Service", valueColumns = "Row colour", target = "row",
-        backgroundColor = DT::styleEqual(unname(PPSV_SERVICE_COLORS), unname(PPSV_SERVICE_COLORS), default = "#FFFFFF")
+        backgroundColor = DT::styleEqual(
+          unname(PPSV_SERVICE_ROW_COLORS), unname(PPSV_SERVICE_ROW_COLORS), default = "#FFFFFF"
+        )
       )
     })
   } else {

@@ -108,6 +108,13 @@ PPSV_SERVICE_COLORS <- setNames(
   c(PPSV_SERVICE_MODULES$slug, "__inquiry__")
 )
 
+# Full table rows use Option A: 30% of each service colour over white.
+PPSV_SERVICE_ROW_COLORS <- setNames(
+  c("#FCE5E5", "#FDEDE2", "#FCF7E3", "#EAF5EE", "#E5F4F6",
+    "#E5EEF9", "#ECEAF9", "#F5EAF8", "#F7F3EE"),
+  names(PPSV_SERVICE_COLORS)
+)
+
 ppsv_service_color <- function(request_kind = "service", service_module_slug = "") {
   key <- if (identical(tolower(ppsv_trim(request_kind)), "inquiry")) {
     "__inquiry__"
@@ -116,6 +123,12 @@ ppsv_service_color <- function(request_kind = "service", service_module_slug = "
   }
   if (!nzchar(key) || !key %in% names(PPSV_SERVICE_COLORS)) return("#D9E0E7")
   unname(PPSV_SERVICE_COLORS[[key]])
+}
+
+ppsv_service_row_color <- function(request_kind = "service", service_module_slug = "") {
+  original <- ppsv_service_color(request_kind, service_module_slug)
+  index <- match(original, unname(PPSV_SERVICE_COLORS))
+  if (is.na(index)) "#FFFFFF" else unname(PPSV_SERVICE_ROW_COLORS[[index]])
 }
 
 PPSV_ADMIN_USERS <- data.frame(
