@@ -25,6 +25,8 @@ ticket auto-reply/requester test, and an off-host recovery/pool snapshot policy.
 
 ### 2026-12-10
 
+- Allowed the deployment probe to accept mode `2777` on directories created
+  below the setgid fallback root. The pool probe still requires exactly `0777`.
 - Replaced the per-project POSIX ACL implementation with BCFMS-style project
   modes: `0777` for project/category directories and `0666` for stored files.
   The protected fallback root and facility-managed pool root retain their

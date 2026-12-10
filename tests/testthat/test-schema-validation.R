@@ -345,5 +345,7 @@ testthat::test_that("deployment verifies shared project modes without ACL operat
   )
   testthat::expect_false(grepl("^  acl$", requirements))
   testthat::expect_false(grepl("setfacl", verifier, fixed = TRUE))
-  testthat::expect_match(verifier, "creates 0777 directories and 0666 files", fixed = TRUE)
+  testthat::expect_match(verifier, '"${directory_mode}" == 777', fixed = TRUE)
+  testthat::expect_match(verifier, '"${label}" == "fallback storage" && "${directory_mode}" == 2777', fixed = TRUE)
+  testthat::expect_match(verifier, '"${file_mode}" == 666', fixed = TRUE)
 })

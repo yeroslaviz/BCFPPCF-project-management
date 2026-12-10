@@ -342,7 +342,16 @@ check_storage_writes() {
     read -r directory_mode directory_group <<<"${directory_metadata}"
     read -r file_mode file_group <<<"${file_metadata}"
     runuser -u "${APP_RUN_USER}" -- bash -c 'rm -f -- "$1/probe" && rmdir -- "$1"' bash "${probe}" || fail "runtime account could not remove ${label} probe"
-    [[ "${directory_mode}" == 777 && "${file_mode}" == 666 ]] && pass "${label} creates 0777 directories and 0666 files" || fail "${label} created modes ${directory_mode}/${file_mode}, expected 777/666"
+    local directory_mode_ok=0
+    if [[ "${directory_mode}" == 777 ]] ||
+       [[ "${label}" == "fallback storage" && "${directory_mode}" == 2777 ]]; then
+      directory_mode_ok=1
+    fi
+    if [[ "${directory_mode_ok}" == 1 && "${file_mode}" == 666 ]]; then
+      pass "${label} creates 0777 directories (setgid permitted in fallback) and 0666 files"
+    else
+      fail "${label} created modes ${directory_mode}/${file_mode}, expected 777/666 (fallback also permits 2777/666)"
+    fi
     [[ "${directory_group}" == "${expected_group}" && "${file_group}" == "${expected_group}" ]] && pass "${label} children inherit group ${expected_group}" || fail "${label} child groups are ${directory_group}/${file_group}, expected ${expected_group}"
   else
     fail "runtime account cannot create files in ${label}: ${root}"

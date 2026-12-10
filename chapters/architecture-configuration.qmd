@@ -182,8 +182,9 @@ cannot edit request data through the database or read backup archives directly.
 The top-level data directory is root-owned and group-read-only (`0750`), and
 the R dependency cache is app-owned with mode `0700`.
 
-Pool and fallback project/category directories use mode `0777`; stored files
-use `0666`, matching BCFMS. The protected fallback root remains `2770`, and
+Pool and fallback project/category directories grant `0777` access; stored files
+use `0666`, matching BCFMS. A fallback directory may also retain its inherited
+setgid bit and report mode `2777`. The protected fallback root remains `2770`, and
 the facility controls access to the primary pool root. The application does
 not set per-project POSIX ACLs.
 
