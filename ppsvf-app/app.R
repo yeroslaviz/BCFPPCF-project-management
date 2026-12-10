@@ -1000,8 +1000,9 @@ server <- function(input, output, session) {
     inquiry_subject <- values("inquiry_subject")
     inquiry_subject[!nzchar(inquiry_subject)] <- "General inquiry / consultation"
     service <- ifelse(kind == "inquiry", inquiry_subject, service_name)
+    service_slug <- values("service_module_slug")
     service_color <- vapply(seq_len(nrow(data)), function(index) {
-      ppsv_service_color(kind[[index]], values("service_module_slug")[[index]])
+      ppsv_service_color(kind[[index]], service_slug[[index]])
     }, character(1L))
     status <- prefer(values("current_status"), values("status"))
     status[!nzchar(status)] <- "Unknown"
@@ -1074,7 +1075,10 @@ server <- function(input, output, session) {
       )
     })
   } else {
-    output$requests_table_base <- renderTable(request_table_view(requests_data()), striped = TRUE, hover = TRUE)
+    output$requests_table_base <- renderTable(
+      request_table_view(requests_data(), badges = TRUE),
+      striped = TRUE, hover = TRUE, sanitize.text.function = identity
+    )
   }
 
   output$request_picker <- renderUI({

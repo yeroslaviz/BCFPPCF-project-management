@@ -114,8 +114,8 @@ ppsv_service_color <- function(request_kind = "service", service_module_slug = "
   } else {
     ppsv_trim(service_module_slug)
   }
-  color <- PPSV_SERVICE_COLORS[[key]]
-  if (is.null(color)) "#D9E0E7" else unname(color)
+  if (!nzchar(key) || !key %in% names(PPSV_SERVICE_COLORS)) return("#D9E0E7")
+  unname(PPSV_SERVICE_COLORS[[key]])
 }
 
 PPSV_ADMIN_USERS <- data.frame(

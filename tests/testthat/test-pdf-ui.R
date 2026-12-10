@@ -1,3 +1,14 @@
+testthat::test_that("service colours cover every service and keep inquiries distinct", {
+  colours <- vapply(
+    PPSV_SERVICE_MODULES$slug,
+    function(slug) ppsv_service_color("service", slug),
+    character(1L)
+  )
+  testthat::expect_equal(length(unique(c(colours, ppsv_service_color("inquiry")))), 9L)
+  testthat::expect_equal(ppsv_service_color("inquiry", "protein-purification"), "#E3D7C8")
+  testthat::expect_equal(ppsv_service_color("service", ""), "#D9E0E7")
+})
+
 testthat::test_that("authorized PDF summaries contain compact request data and file manifest", {
   ctx <- ppsv_test_context()
   owner <- ppsv_test_user(ctx, "alice")
@@ -138,6 +149,7 @@ testthat::test_that("Shiny test mode renders conditional service and inquiry for
     testthat::expect_match(service, "Billing code", fixed = TRUE)
     testthat::expect_match(service, "8 optional fields", fixed = TRUE)
     service_info <- output$selected_service_info$html
+    testthat::expect_match(service_info, "--service-color: #B8DFC6;", fixed = TRUE)
     testthat::expect_match(
       service_info,
       "https://max.mpg.de/sites/biochem/Forschungsservice/Protein-Production/Seiten/Protein-Purification.aspx",
@@ -147,6 +159,7 @@ testthat::test_that("Shiny test mode renders conditional service and inquiry for
 
     session$setInputs(service_choice = "__inquiry__")
     session$flushReact()
+    testthat::expect_match(output$selected_service_info$html, "--service-color: #E3D7C8;", fixed = TRUE)
     inquiry <- output$new_request_branch$html
     testthat::expect_match(inquiry, "Your question", fixed = TRUE)
     testthat::expect_match(inquiry, 'maxlength="50"', fixed = TRUE)
@@ -189,5 +202,9 @@ testthat::test_that("Shiny test mode renders conditional service and inquiry for
     testthat::expect_equal(table$Status, "Submitted")
     testthat::expect_equal(table$Technician, "Unassigned")
     testthat::expect_equal(table$Created, app_env$field_value(saved, "created_at"))
+    testthat::expect_match(
+      request_table_view(requests_data(), badges = TRUE)$Service,
+      "--service-color: #E3D7C8;", fixed = TRUE
+    )
   })
 })
