@@ -223,5 +223,9 @@ compatibility and explicitly accepting loss of newer state.
 Edit `/etc/ppsvf-app/ppsvf-app.env` with `sudoedit`, preserve root ownership and
 mode `0600`, and run the relevant validation before restarting
 services. For TLS, identity, path, user, or Apache changes, rerun provisioning
-rather than applying ad hoc edits. For mail-mode changes, complete the decision
-test in [Mail and storage operations](mail-storage.qmd) and retain its evidence.
+rather than applying ad hoc edits. Mail routing changes also require
+reprovisioning so the Shiny runtime user's private `.Renviron` matches the
+protected environment; restart Shiny afterward. The mail outbox and health
+workers read the protected environment directly. For mail-mode changes,
+complete the decision test in [Mail and storage operations](mail-storage.qmd)
+and retain its evidence.

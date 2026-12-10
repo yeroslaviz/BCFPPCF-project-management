@@ -216,8 +216,17 @@ install -d -o root -g "${APP_RUN_GROUP}" -m 0750 "${PPSV_DATA_ROOT}"
 install -d -o "${APP_RUN_USER}" -g "${APP_RUN_GROUP}" -m 0700 "${PPSV_RUNTIME_HOME}"
 runtime_renviron="${tls_work}/runtime.Renviron"
 cp -- "${SCRIPT_DIR}/renv-runtime-environment" "${runtime_renviron}"
+runtime_mail_names=(
+  PPSV_TICKET_MODE PPSV_TICKET_TO PPSV_MAIL_FROM PPSV_DIRECT_ACK
+  PPSV_SERVICE_IDENTITY_AUTHORIZED_ACK PPSV_TICKET_E2E_TEST_ACK
+  PPSV_SMTP_HOST PPSV_SMTP_PORT PPSV_SMTP_SECURITY
+)
 for runtime_value in "${PPSV_POOL_ROOT}" "${PPSV_POOL_EXPECTED_SOURCE}" "${PPSV_ALLOW_LOCAL_POOL}" "${PPSV_FALLBACK_ROOT}"; do
   [[ "${runtime_value}" != *$'\n'* && "${runtime_value}" != *$'\r'* ]] || die "Runtime storage configuration contains a line break."
+done
+for runtime_name in "${runtime_mail_names[@]}"; do
+  runtime_value="${!runtime_name:-}"
+  [[ "${runtime_value}" != *$'\n'* && "${runtime_value}" != *$'\r'* ]] || die "Runtime mail configuration contains a line break."
 done
 {
   printf '\n# Storage routing must survive Shiny Server\047s login-style user switch.\n'
@@ -225,6 +234,16 @@ done
   printf 'PPSV_POOL_EXPECTED_SOURCE=%s\n' "${PPSV_POOL_EXPECTED_SOURCE}"
   printf 'PPSV_ALLOW_LOCAL_POOL=%s\n' "${PPSV_ALLOW_LOCAL_POOL}"
   printf 'PPSV_FALLBACK_ROOT=%s\n' "${PPSV_FALLBACK_ROOT}"
+  printf '\n# Non-secret mail settings must reach Shiny when login-style su clears EnvironmentFile.\n'
+  printf 'PPSV_TICKET_MODE=%s\n' "${PPSV_TICKET_MODE:-disabled}"
+  printf 'PPSV_TICKET_TO=%s\n' "${PPSV_TICKET_TO:-ppsv-request@biochem.mpg.de}"
+  printf 'PPSV_MAIL_FROM=%s\n' "${PPSV_MAIL_FROM:-ppsv-service@biochem.mpg.de}"
+  printf 'PPSV_DIRECT_ACK=%s\n' "${PPSV_DIRECT_ACK:-false}"
+  printf 'PPSV_SERVICE_IDENTITY_AUTHORIZED_ACK=%s\n' "${PPSV_SERVICE_IDENTITY_AUTHORIZED_ACK}"
+  printf 'PPSV_TICKET_E2E_TEST_ACK=%s\n' "${PPSV_TICKET_E2E_TEST_ACK}"
+  printf 'PPSV_SMTP_HOST=%s\n' "${PPSV_SMTP_HOST:-}"
+  printf 'PPSV_SMTP_PORT=%s\n' "${PPSV_SMTP_PORT:-587}"
+  printf 'PPSV_SMTP_SECURITY=%s\n' "${PPSV_SMTP_SECURITY:-starttls}"
 } >>"${runtime_renviron}"
 install -o "${APP_RUN_USER}" -g "${APP_RUN_GROUP}" -m 0600 "${runtime_renviron}" "${PPSV_RUNTIME_HOME}/.Renviron"
 install -d -o "${APP_RUN_USER}" -g "${APP_RUN_GROUP}" -m 0700 "${PPSV_DATA_ROOT}/database"

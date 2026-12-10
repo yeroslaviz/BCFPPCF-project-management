@@ -67,6 +67,11 @@ may be replaced or rolled back without touching mutable state.
 The tracked `scripts/ppsvf-app.env.example` documents the interface. The real
 file is `/etc/ppsvf-app/ppsvf-app.env`, root-owned, not a symlink, and mode
 `0600`.
+Provisioning also copies non-secret mail routing and delivery-gate values into
+the Shiny runtime user's private `.Renviron`, because the login-style user
+switch may discard systemd environment variables. SMTP credentials remain only
+in the protected environment file for the mail worker. Deployment verification
+checks the values from a clean login-style R process.
 
 | Variable | Meaning |
 |---|---|

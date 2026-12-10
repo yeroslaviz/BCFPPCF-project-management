@@ -113,6 +113,27 @@ If an LDAP attribute is legitimately absent, name/email may be entered manually
 and remain unverified. That is different from a missing authenticated username,
 which must fail closed.
 
+## Submission mail is suppressed despite an enabled ticket mode
+
+If the delivery log says `Ticket delivery is disabled by PPSV_TICKET_MODE.`
+with zero attempts, the Shiny app recorded the message as suppressed when the
+request was created. The mail worker has not attempted SMTP delivery. Compare
+the protected environment with the login-style R worker:
+
+```bash
+sudo grep '^PPSV_TICKET_MODE=' /etc/ppsvf-app/ppsvf-app.env
+sudo runuser -u ppsvf-shiny-user -- env -i \
+  HOME=/home/ppsvf-shiny-user PATH=/opt/R/4.6.1/bin:/usr/bin:/bin \
+  /opt/R/4.6.1/bin/Rscript --no-site-file --no-init-file \
+  -e 'cat(Sys.getenv("PPSV_TICKET_MODE", "<unset>"), "\n")'
+```
+
+The provisioned private `.Renviron` must carry the non-secret mail settings
+needed while Shiny queues tickets; the worker's SMTP credentials stay in the
+protected environment file. Reprovision with the current code and protected
+environment, then restart Shiny and check a new test request. Existing
+suppressed rows remain suppressed and require separate handling.
+
 ## A user has the wrong role or cannot sign in
 
 Normalize the username to lowercase and compare it with the fixed allowlist in

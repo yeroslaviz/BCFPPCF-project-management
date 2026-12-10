@@ -121,6 +121,38 @@ expected_runtime_storage_config="${PPSV_POOL_ROOT}|${PPSV_POOL_EXPECTED_SOURCE}|
 [[ "${runtime_storage_config}" == "${expected_runtime_storage_config}" ]] && \
   pass "login-style R worker receives the configured pool identity and storage paths" || \
   fail "login-style R worker storage configuration differs from the protected environment"
+runtime_mail_names=(
+  PPSV_TICKET_MODE PPSV_TICKET_TO PPSV_MAIL_FROM PPSV_DIRECT_ACK
+  PPSV_SERVICE_IDENTITY_AUTHORIZED_ACK PPSV_TICKET_E2E_TEST_ACK
+  PPSV_SMTP_HOST PPSV_SMTP_PORT PPSV_SMTP_SECURITY
+)
+runtime_mail_expected=(
+  "${PPSV_TICKET_MODE:-disabled}" "${PPSV_TICKET_TO:-ppsv-request@biochem.mpg.de}"
+  "${PPSV_MAIL_FROM:-ppsv-service@biochem.mpg.de}" "${PPSV_DIRECT_ACK:-false}"
+  "${PPSV_SERVICE_IDENTITY_AUTHORIZED_ACK}" "${PPSV_TICKET_E2E_TEST_ACK}"
+  "${PPSV_SMTP_HOST:-}" "${PPSV_SMTP_PORT:-587}" "${PPSV_SMTP_SECURITY:-starttls}"
+)
+mail_environment_matches=1
+for index in "${!runtime_mail_names[@]}"; do
+  grep -Fxq "${runtime_mail_names[index]}=${runtime_mail_expected[index]}" "${PPSV_RUNTIME_HOME}/.Renviron" || mail_environment_matches=0
+done
+if (( mail_environment_matches == 1 )) && \
+   ! grep -Eq '^PPSV_SMTP_(USER|PASSWORD)=' "${PPSV_RUNTIME_HOME}/.Renviron"; then
+  pass "non-secret mail settings reach the private Shiny R environment"
+else
+  fail "runtime .Renviron mail settings differ from the protected environment or contain SMTP credentials"
+fi
+runtime_mail_config="$(
+  runuser -u "${APP_RUN_USER}" -- env -i \
+    HOME="${PPSV_RUNTIME_HOME}" PATH="${PPSV_R_BIN}:/usr/bin:/bin" \
+    "${PPSV_R_BIN}/Rscript" --no-site-file --no-init-file -e \
+    'cat(paste(Sys.getenv(c("PPSV_TICKET_MODE","PPSV_TICKET_TO","PPSV_MAIL_FROM","PPSV_DIRECT_ACK","PPSV_SERVICE_IDENTITY_AUTHORIZED_ACK","PPSV_TICKET_E2E_TEST_ACK","PPSV_SMTP_HOST","PPSV_SMTP_PORT","PPSV_SMTP_SECURITY")), collapse="|"))' \
+    2>/dev/null || true
+)"
+expected_runtime_mail_config="$(IFS='|'; printf '%s' "${runtime_mail_expected[*]}")"
+[[ "${runtime_mail_config}" == "${expected_runtime_mail_config}" ]] && \
+  pass "login-style R worker receives the configured mail routing and delivery gates" || \
+  fail "login-style R worker mail settings differ from the protected environment"
 if [[ "${PPSV_TICKET_MODE:-disabled}" != disabled ]]; then
   pass "ticket delivery is enabled in ${PPSV_TICKET_MODE} mode"
 elif ((SKIP_PUBLIC == 1)); then

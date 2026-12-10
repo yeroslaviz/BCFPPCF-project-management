@@ -107,7 +107,7 @@ testthat::test_that("primary action buttons keep a visible label before hover", 
   testthat::expect_match(css, "-webkit-text-fill-color: #fff;", fixed = TRUE)
 })
 
-testthat::test_that("provisioning preserves pool routing for login-style Shiny workers", {
+testthat::test_that("provisioning preserves pool and mail routing for login-style Shiny workers", {
   provision <- paste(
     readLines(file.path(PPSV_TEST_REPO, "scripts", "provision.sh"), warn = FALSE),
     collapse = "\n"
@@ -128,6 +128,16 @@ testthat::test_that("provisioning preserves pool routing for login-style Shiny w
     'Sys.getenv(c("PPSV_POOL_ROOT","PPSV_POOL_EXPECTED_SOURCE","PPSV_ALLOW_LOCAL_POOL","PPSV_FALLBACK_ROOT"))',
     fixed = TRUE
   )
+  for (name in c(
+    "PPSV_TICKET_MODE", "PPSV_TICKET_TO", "PPSV_MAIL_FROM", "PPSV_DIRECT_ACK",
+    "PPSV_SERVICE_IDENTITY_AUTHORIZED_ACK", "PPSV_TICKET_E2E_TEST_ACK",
+    "PPSV_SMTP_HOST", "PPSV_SMTP_PORT", "PPSV_SMTP_SECURITY"
+  )) {
+    testthat::expect_match(provision, paste0("printf '", name, "=%s"), fixed = TRUE)
+    testthat::expect_match(verifier, name, fixed = TRUE)
+  }
+  testthat::expect_false(grepl("printf 'PPSV_SMTP_PASSWORD=", provision, fixed = TRUE))
+  testthat::expect_match(verifier, "login-style R worker receives the configured mail routing", fixed = TRUE)
 })
 
 testthat::test_that("acceptance review keeps the reviewed recipient if LDAP changes", {
